@@ -63,12 +63,28 @@ const ShopEquipSchema = z.object({
   itemId: z.string().trim().min(1).max(40),
 });
 
+const GAME_ID_ENUM = z.enum([
+  'snow_rider_3d',
+  'milo_quest',
+  'math_chess',
+  'tower_defense',
+  'grand_prix',
+  'boss_raid',
+  'gold_rush',
+  'multiplayer_arena',
+]);
+
 const ArcadeScoreSchema = z.object({
-  gameId: z.enum(['snow_rider_3d', 'boss_raid', 'gold_rush', 'multiplayer_arena']),
+  gameId: GAME_ID_ENUM,
   score: z.number().int().min(0).max(1_000_000),
   revivesCompleted: z.number().int().min(0).max(50).default(0),
   earnedXp: z.number().int().min(0).max(250).default(0),
   earnedGems: z.number().int().min(0).max(60).default(0),
+});
+
+const SpendGemsSchema = z.object({
+  amount: z.number().int().min(5).max(200),
+  reason: z.string().trim().min(1).max(60),
 });
 
 function withDefaultShopFields(prog) {
@@ -833,6 +849,42 @@ export function createApp({ dbPath } = {}) {
       bestScore,
       progress: updatedProgress,
     });
+  });
+
+  app.post('/api/arcade/spend-gems', requireAuth, progressLimiter, (req, res) => {
+    const parsed = SpendGemsSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid gem spend request.' });
+    }
+    const { amount } = parsed.data;
+    const row = db.prepare('SELECT progress_json FROM user_progress WHERE user_id = ?').get(req.auth.userId);
+    const current = withDefaultShopFields(row ? JSON.parse(row.progress_json) : {});
+    if (current.gems < amount) {
+      return res.status(400).json({ error: `Need ${amount} Gems (you have ${current.gems}).` });
+    }
+    const updatedProgress = loadAndSaveProgress(req.auth.userId, (p) => ({
+      ...p,
+      gems: p.gems - amount,
+    }));
+    return res.json({ progress: updatedProgress });
+  });
+
+  app.get('/api/arcade/leaderboard/:gameId', requireAuth, (req, res) => {
+    const parsed = GAME_ID_ENUM.safeParse(req.params.gameId);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid game id.' });
+    }
+    const entries = db
+      .prepare(
+        `SELECT u.id AS userId, u.username, u.display_name AS displayName, gs.best_score AS bestScore, gs.total_runs AS totalRuns
+         FROM game_scores gs
+         JOIN users u ON u.id = gs.user_id
+         WHERE gs.game_id = ?
+         ORDER BY gs.best_score DESC
+         LIMIT 15`
+      )
+      .all(parsed.data);
+    return res.json({ gameId: parsed.data, entries });
   });
 
   // Clean error handler so CORS/JSON issues never leak stack traces

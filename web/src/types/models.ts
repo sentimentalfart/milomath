@@ -293,12 +293,95 @@ export interface MultiplayerRoomState {
   reactions: { id: string; displayName: string; reaction: string }[];
 }
 
+export type ArcadeGameId =
+  | 'snow_rider_3d'
+  | 'milo_quest'
+  | 'math_chess'
+  | 'tower_defense'
+  | 'grand_prix'
+  | 'boss_raid'
+  | 'gold_rush'
+  | 'multiplayer_arena';
+
+export interface ChessRoomSummary {
+  code: string;
+  whiteName: string;
+  blackName: string | null;
+  timeControlSec: number;
+  status: 'waiting' | 'playing' | 'finished';
+  isPublic: boolean;
+  turn: 'w' | 'b';
+  moveCount: number;
+}
+
+export interface ChessRoomState {
+  code: string;
+  whiteUserId: number;
+  whiteName: string;
+  whiteChar: string;
+  blackUserId: number | null;
+  blackName: string | null;
+  blackChar: string | null;
+  fen: string;
+  turn: 'w' | 'b';
+  moveCount: number;
+  lastMove: { from: string; to: string } | null;
+  moves: string[];
+  isCheck: boolean;
+  isCheckmate: boolean;
+  isDraw: boolean;
+  winner: 'w' | 'b' | 'draw' | null;
+  status: 'waiting' | 'playing' | 'finished';
+  timeControlSec: number;
+  whiteMs: number;
+  blackMs: number;
+  isPublic: boolean;
+  reactions: { id: string; displayName: string; reaction: string }[];
+}
+
+export interface DuelRoomSummary {
+  code: string;
+  hostName: string;
+  topicLabel: string;
+  status: 'waiting' | 'playing' | 'finished';
+  isPublic: boolean;
+  playerCount: number;
+}
+
+export interface DuelRoomState {
+  code: string;
+  topicLabel: string;
+  isPublic: boolean;
+  status: 'waiting' | 'playing' | 'finished';
+  turnUserId: number;
+  winnerUserId: number | null;
+  players: {
+    userId: number;
+    displayName: string;
+    characterId: string;
+    hp: number;
+    maxHp: number;
+    shield: number;
+  }[];
+  log: string[];
+}
+
+export interface GameLeaderboardEntry {
+  userId: number;
+  username: string;
+  displayName: string;
+  bestScore: number;
+  totalRuns: number;
+}
+
 export interface ArcadeOverview {
   onlineCount: number;
   boss: BossRaidState;
   goldRush: GoldRushState;
   snowSlope: SnowSlopeState;
   publicRooms: MultiplayerRoomSummary[];
+  chessRooms?: ChessRoomSummary[];
+  duelRooms?: DuelRoomSummary[];
 }
 
 export interface BadgeSpec {

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { Chess } from 'chess.js';
 import { WebSocketServer } from 'ws';
 import { verifyAuthToken } from './auth.js';
 
@@ -16,6 +17,10 @@ const ALLOWED_REACTIONS = new Set([
   '🧠 Big Brain!',
   '👏 GG!',
   '❄️ Cool!',
+  '👏 Nice move!',
+  '🧠 Big brain!',
+  '🔥 GG!',
+  '⚡ Fast equation!',
 ]);
 
 const GOLD_ROUND_DURATION_MS = 180_000;
@@ -44,6 +49,8 @@ function generateRoomCode(existingRooms) {
 export function createRealtimeHub({ db, allowedOrigins = [] }) {
   const socketsByUser = new Map(); // userId -> Set<ws>
   const rooms = new Map(); // code -> room object
+  const chessRooms = new Map(); // code -> chess room
+  const duelRooms = new Map(); // code -> 1v1 wizard duel room
   const activeRiders = new Map(); // userId -> { userId, displayName, distance, sledId, updatedAt }
 
   let bossLevel = 1;
@@ -117,6 +124,92 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
         if (ws.readyState === 1) ws.send(msg);
       }
     }
+  }
+
+  function broadcastUsers(userIds, payload) {
+    const msg = JSON.stringify(payload);
+    for (const uid of userIds) {
+      if (!uid) continue;
+      const set = socketsByUser.get(uid);
+      if (!set) continue;
+      for (const ws of set) {
+        if (ws.readyState === 1) ws.send(msg);
+      }
+    }
+  }
+
+  function serializeChessList() {
+    const out = [];
+    for (const r of chessRooms.values()) {
+      if (!r.isPublic && r.status === 'waiting') continue;
+      out.push({
+        code: r.code,
+        whiteName: r.whiteName,
+        blackName: r.blackName,
+        timeControlSec: r.timeControlSec,
+        status: r.status,
+        isPublic: r.isPublic,
+        turn: r.chess.turn(),
+        moveCount: r.moves.length,
+      });
+    }
+    return out.slice(0, 20);
+  }
+
+  function serializeChessRoom(r) {
+    return {
+      code: r.code,
+      whiteUserId: r.whiteUserId,
+      whiteName: r.whiteName,
+      whiteChar: r.whiteChar,
+      blackUserId: r.blackUserId,
+      blackName: r.blackName,
+      blackChar: r.blackChar,
+      fen: r.chess.fen(),
+      turn: r.chess.turn(),
+      moveCount: r.moves.length,
+      lastMove: r.lastMove,
+      moves: r.moves.slice(-40),
+      isCheck: r.chess.isCheck(),
+      isCheckmate: r.chess.isCheckmate(),
+      isDraw: r.chess.isDraw(),
+      winner: r.winner,
+      status: r.status,
+      timeControlSec: r.timeControlSec,
+      whiteMs: r.whiteMs,
+      blackMs: r.blackMs,
+      isPublic: r.isPublic,
+      reactions: r.reactions.slice(-8),
+    };
+  }
+
+  function serializeDuelList() {
+    const out = [];
+    for (const r of duelRooms.values()) {
+      if (!r.isPublic && r.status === 'waiting') continue;
+      out.push({
+        code: r.code,
+        hostName: r.players[0]?.displayName || 'Wizard',
+        topicLabel: r.topicLabel,
+        status: r.status,
+        isPublic: r.isPublic,
+        playerCount: r.players.length,
+      });
+    }
+    return out.slice(0, 20);
+  }
+
+  function serializeDuelRoom(r) {
+    return {
+      code: r.code,
+      topicLabel: r.topicLabel,
+      isPublic: r.isPublic,
+      status: r.status,
+      turnUserId: r.turnUserId,
+      players: r.players,
+      log: r.log.slice(-8),
+      winnerUserId: r.winnerUserId,
+    };
   }
 
   function serializeBoss() {
@@ -225,6 +318,8 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
       goldRush: serializeGoldRush(),
       snowSlope: serializeSnowSlope(),
       publicRooms: serializePublicRooms(),
+      chessRooms: serializeChessList(),
+      duelRooms: serializeDuelList(),
     };
   }
 
@@ -254,6 +349,16 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
     for (const [code, room] of rooms.entries()) {
       if (room.players.size === 0 || now - room.updatedAt > ROOM_IDLE_TTL_MS) {
         rooms.delete(code);
+      }
+    }
+    for (const [code, cr] of chessRooms.entries()) {
+      if (now - cr.updatedAt > ROOM_IDLE_TTL_MS * 2) {
+        chessRooms.delete(code);
+      }
+    }
+    for (const [code, dr] of duelRooms.entries()) {
+      if (now - dr.updatedAt > ROOM_IDLE_TTL_MS * 2) {
+        duelRooms.delete(code);
       }
     }
   }, 3000);
@@ -566,6 +671,301 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
             });
             room.reactions = room.reactions.slice(-10);
             broadcastRoom(room, { type: 'room:state', room: serializeRoom(room) });
+            break;
+          }
+
+          // ------------------------------------------------------------------
+          // Online Math Chess Rooms
+          // ------------------------------------------------------------------
+          case 'chess:list': {
+            sendToSocket(ws, { type: 'chess:list', rooms: serializeChessList() });
+            break;
+          }
+
+          case 'chess:create': {
+            const timeSec = [0, 300, 600].includes(Number(msg.timeControlSec))
+              ? Number(msg.timeControlSec)
+              : 300;
+            const code = generateRoomCode(chessRooms);
+            const room = {
+              code,
+              chess: new Chess(),
+              whiteUserId: freshProfile.userId,
+              whiteName: freshProfile.displayName,
+              whiteChar: freshProfile.characterId,
+              blackUserId: null,
+              blackName: null,
+              blackChar: null,
+              timeControlSec: timeSec,
+              whiteMs: timeSec > 0 ? timeSec * 1000 : 0,
+              blackMs: timeSec > 0 ? timeSec * 1000 : 0,
+              lastTurnAt: now,
+              lastMove: null,
+              moves: [],
+              winner: null,
+              status: 'waiting',
+              isPublic: msg.isPublic !== false,
+              reactions: [],
+              updatedAt: now,
+            };
+            chessRooms.set(code, room);
+            ws.currentChessCode = code;
+            sendToSocket(ws, { type: 'chess:state', room: serializeChessRoom(room) });
+            broadcastAll({ type: 'chess:list', rooms: serializeChessList() });
+            break;
+          }
+
+          case 'chess:join': {
+            const code = String(msg.code || '').trim().toUpperCase();
+            const room = chessRooms.get(code);
+            if (!room) {
+              sendToSocket(ws, { type: 'chess:error', error: `Chess table ${code} not found.` });
+              return;
+            }
+            if (
+              room.whiteUserId !== freshProfile.userId &&
+              room.blackUserId !== null &&
+              room.blackUserId !== freshProfile.userId
+            ) {
+              sendToSocket(ws, { type: 'chess:error', error: 'This chess table already has 2 players.' });
+              return;
+            }
+            if (room.blackUserId === null && room.whiteUserId !== freshProfile.userId) {
+              room.blackUserId = freshProfile.userId;
+              room.blackName = freshProfile.displayName;
+              room.blackChar = freshProfile.characterId;
+              room.status = 'playing';
+              room.lastTurnAt = now;
+            }
+            room.updatedAt = now;
+            ws.currentChessCode = code;
+            broadcastUsers([room.whiteUserId, room.blackUserId], {
+              type: 'chess:state',
+              room: serializeChessRoom(room),
+            });
+            broadcastAll({ type: 'chess:list', rooms: serializeChessList() });
+            break;
+          }
+
+          case 'chess:move': {
+            const code = String(msg.code || ws.currentChessCode || '').trim().toUpperCase();
+            const room = chessRooms.get(code);
+            if (!room || room.status !== 'playing') return;
+            const turn = room.chess.turn();
+            if (
+              (turn === 'w' && room.whiteUserId !== freshProfile.userId) ||
+              (turn === 'b' && room.blackUserId !== freshProfile.userId)
+            ) {
+              sendToSocket(ws, { type: 'chess:error', error: 'Wait for your turn!' });
+              return;
+            }
+            if (room.timeControlSec > 0) {
+              const elapsed = Math.max(0, now - room.lastTurnAt);
+              if (turn === 'w') room.whiteMs = Math.max(0, room.whiteMs - elapsed);
+              else room.blackMs = Math.max(0, room.blackMs - elapsed);
+              if (room.whiteMs <= 0 || room.blackMs <= 0) {
+                room.status = 'finished';
+                room.winner = room.whiteMs <= 0 ? 'b' : 'w';
+                broadcastUsers([room.whiteUserId, room.blackUserId], {
+                  type: 'chess:state',
+                  room: serializeChessRoom(room),
+                });
+                return;
+              }
+            }
+            try {
+              const mv = room.chess.move({
+                from: String(msg.from || ''),
+                to: String(msg.to || ''),
+                promotion: String(msg.promotion || 'q'),
+              });
+              room.moves.push(mv.san);
+              room.lastMove = { from: mv.from, to: mv.to };
+              room.lastTurnAt = now;
+              room.updatedAt = now;
+              if (room.timeControlSec > 0 && msg.equationBonusSec) {
+                if (mv.color === 'w') room.whiteMs += 15_000;
+                else room.blackMs += 15_000;
+              }
+              if (room.chess.isCheckmate()) {
+                room.status = 'finished';
+                room.winner = mv.color;
+              } else if (room.chess.isDraw()) {
+                room.status = 'finished';
+                room.winner = 'draw';
+              }
+              broadcastUsers([room.whiteUserId, room.blackUserId], {
+                type: 'chess:state',
+                room: serializeChessRoom(room),
+              });
+            } catch {
+              sendToSocket(ws, { type: 'chess:error', error: 'Illegal chess move.' });
+            }
+            break;
+          }
+
+          case 'chess:resign': {
+            const code = String(msg.code || ws.currentChessCode || '').trim().toUpperCase();
+            const room = chessRooms.get(code);
+            if (!room || room.status === 'finished') return;
+            room.status = 'finished';
+            room.winner = freshProfile.userId === room.whiteUserId ? 'b' : 'w';
+            broadcastUsers([room.whiteUserId, room.blackUserId], {
+              type: 'chess:state',
+              room: serializeChessRoom(room),
+            });
+            break;
+          }
+
+          case 'chess:react': {
+            const code = String(msg.code || ws.currentChessCode || '').trim().toUpperCase();
+            const room = chessRooms.get(code);
+            const reaction = String(msg.reaction || '');
+            if (!room || !ALLOWED_REACTIONS.has(reaction)) return;
+            room.reactions.push({
+              id: `${now}_${freshProfile.userId}`,
+              displayName: freshProfile.displayName,
+              reaction,
+            });
+            broadcastUsers([room.whiteUserId, room.blackUserId], {
+              type: 'chess:state',
+              room: serializeChessRoom(room),
+            });
+            break;
+          }
+
+          case 'chess:leave': {
+            const code = String(msg.code || ws.currentChessCode || '').trim().toUpperCase();
+            ws.currentChessCode = null;
+            if (code && chessRooms.has(code)) {
+              const r = chessRooms.get(code);
+              if (r.status === 'waiting' && r.whiteUserId === freshProfile.userId) {
+                chessRooms.delete(code);
+              }
+              broadcastAll({ type: 'chess:list', rooms: serializeChessList() });
+            }
+            break;
+          }
+
+          // ------------------------------------------------------------------
+          // Online Milo Quest 1v1 Wizard Duels
+          // ------------------------------------------------------------------
+          case 'duel:list': {
+            sendToSocket(ws, { type: 'duel:list', rooms: serializeDuelList() });
+            break;
+          }
+
+          case 'duel:create': {
+            const code = generateRoomCode(duelRooms);
+            const room = {
+              code,
+              topicLabel: String(msg.topicLabel || 'Wizard Duel').slice(0, 60),
+              isPublic: msg.isPublic !== false,
+              status: 'waiting',
+              turnUserId: freshProfile.userId,
+              winnerUserId: null,
+              updatedAt: now,
+              players: [
+                {
+                  userId: freshProfile.userId,
+                  displayName: freshProfile.displayName,
+                  characterId: freshProfile.characterId,
+                  hp: 150,
+                  maxHp: 150,
+                  shield: 0,
+                },
+              ],
+              log: [`${freshProfile.displayName} opened a 1v1 Wizard Duel!`],
+            };
+            duelRooms.set(code, room);
+            ws.currentDuelCode = code;
+            sendToSocket(ws, { type: 'duel:state', room: serializeDuelRoom(room) });
+            broadcastAll({ type: 'duel:list', rooms: serializeDuelList() });
+            break;
+          }
+
+          case 'duel:join': {
+            const code = String(msg.code || '').trim().toUpperCase();
+            const room = duelRooms.get(code);
+            if (!room) {
+              sendToSocket(ws, { type: 'duel:error', error: `Duel ${code} not found.` });
+              return;
+            }
+            if (!room.players.some((p) => p.userId === freshProfile.userId)) {
+              if (room.players.length >= 2) {
+                sendToSocket(ws, { type: 'duel:error', error: 'Duel already has 2 wizards.' });
+                return;
+              }
+              room.players.push({
+                userId: freshProfile.userId,
+                displayName: freshProfile.displayName,
+                characterId: freshProfile.characterId,
+                hp: 150,
+                maxHp: 150,
+                shield: 0,
+              });
+              room.status = 'playing';
+              room.log.push(`${freshProfile.displayName} joined the arena!`);
+            }
+            room.updatedAt = now;
+            ws.currentDuelCode = code;
+            broadcastUsers(
+              room.players.map((p) => p.userId),
+              { type: 'duel:state', room: serializeDuelRoom(room) }
+            );
+            broadcastAll({ type: 'duel:list', rooms: serializeDuelList() });
+            break;
+          }
+
+          case 'duel:cast': {
+            const code = String(msg.code || ws.currentDuelCode || '').trim().toUpperCase();
+            const room = duelRooms.get(code);
+            if (!room || room.status !== 'playing') return;
+            if (room.turnUserId !== freshProfile.userId) return;
+            const caster = room.players.find((p) => p.userId === freshProfile.userId);
+            const target = room.players.find((p) => p.userId !== freshProfile.userId);
+            if (!caster || !target) return;
+
+            const dmg = Math.min(55, Math.max(0, Math.round(Number(msg.damage) || 0)));
+            const heal = Math.min(40, Math.max(0, Math.round(Number(msg.heal) || 0)));
+            const shield = Math.min(30, Math.max(0, Math.round(Number(msg.shield) || 0)));
+            const spellName = String(msg.spellName || 'Arcane Blast').slice(0, 32);
+
+            if (heal > 0) caster.hp = Math.min(caster.maxHp, caster.hp + heal);
+            if (shield > 0) caster.shield = Math.min(40, caster.shield + shield);
+            if (dmg > 0) {
+              const absorbed = Math.min(target.shield, dmg);
+              target.shield -= absorbed;
+              const rem = dmg - absorbed;
+              target.hp = Math.max(0, target.hp - rem);
+            }
+            room.log.push(
+              `${caster.displayName} cast ${spellName}${dmg > 0 ? ` (-${dmg} HP)` : ''}${
+                heal > 0 ? ` (+${heal} HP)` : ''
+              }!`
+            );
+            room.updatedAt = now;
+            if (target.hp <= 0) {
+              room.status = 'finished';
+              room.winnerUserId = caster.userId;
+            } else {
+              room.turnUserId = target.userId;
+            }
+            broadcastUsers(
+              room.players.map((p) => p.userId),
+              { type: 'duel:state', room: serializeDuelRoom(room) }
+            );
+            break;
+          }
+
+          case 'duel:leave': {
+            const code = String(msg.code || ws.currentDuelCode || '').trim().toUpperCase();
+            ws.currentDuelCode = null;
+            if (code && duelRooms.has(code)) {
+              const r = duelRooms.get(code);
+              if (r.status === 'waiting') duelRooms.delete(code);
+              broadcastAll({ type: 'duel:list', rooms: serializeDuelList() });
+            }
             break;
           }
 

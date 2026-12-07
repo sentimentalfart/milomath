@@ -1,3 +1,4 @@
+import { Chess } from 'chess.js';
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,6 +7,7 @@ import { evaluateExpression } from '../engine/calculator';
 import { generateFreshQuestions } from '../engine/dynamicQuestions';
 import { calculatePace, isWeekendEpochDay } from '../engine/pacing';
 import { DEFAULT_OWNED_ITEMS, getShopItem, SHOP_CATALOG } from '../engine/shopCatalog';
+import { soundFx } from '../engine/soundFx';
 import {
   createDefaultProgressSnapshot,
   loadProgressFromVault,
@@ -176,5 +178,27 @@ describe('Gem Shop Catalog, Themes, Characters, Sleds & Chests', () => {
     expect(merged.ownedItems).toContain('milo_astronaut');
     expect(merged.claimedChestIds).toContain('chest_math_7_8_u1_0');
     expect(merged.claimedChestIds).toContain('chest_math_7_8_u1_1');
+  });
+});
+
+describe('Online Math Chess & Studio Sound FX', () => {
+  it('enforces legal chess moves cleanly and detects 3rd-turn equation gate timing', () => {
+    const chess = new Chess();
+    expect(chess.turn()).toBe('w');
+    const mv1 = chess.move({ from: 'e2', to: 'e4' });
+    expect(mv1.san).toBe('e4');
+    chess.move({ from: 'e7', to: 'e5' });
+    chess.move({ from: 'g1', to: 'f3' });
+    chess.move({ from: 'b8', to: 'c6' });
+    // After 4 half-moves (2 full turns), turn 3 begins -> equation lock triggers cleanly
+    const playerTurn = Math.floor(chess.history().length / 2) + 1;
+    expect(playerTurn).toBe(3);
+    expect(playerTurn % 3).toBe(0);
+
+    expect(() => {
+      soundFx.playJump();
+      soundFx.playSpellCast('ice');
+      soundFx.playChessMove();
+    }).not.toThrow();
   });
 });

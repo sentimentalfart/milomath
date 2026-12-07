@@ -9,7 +9,12 @@ Adaptive math learning platform covering **19 complete math courses** from Kinde
 - **Teach-First Examples & Show Me How**: Every lesson pairs Watch-First step-by-step worked examples with hints, a collapsible Scientific Calculator (auto-locked on no-calculator fluency skills), an interactive Scratchpad, and direct IXL practice links.
 - **Real Online Accounts, Friends & Competitive Leagues**: Add classmates as friends, send requests, and compete in Global or Friends weekly leagues built to scale cleanly from 2 to unlimited players with live online status.
 - **Gem Shop, Unlockable Themes, Characters & 3D Sleds**: Earn Gems from lessons, Path treasure chests, and games to unlock studio themes, Milo character skins, Streak Freeze Shields, and custom sleds.
-- **3D Arcade, Online Multiplayer & 24/7 Server Worlds**: Play **Snow Rider 3D** (Three.js), **Live Multiplayer Practice Rooms**, **24/7 Math Boss Raid**, and **24/7 Gold Rush Blitz**—every crash or knockout unlocks a fresh 5-question math revive gate.
+- **AAA Game Studio (5 Flagship Modes + Gems In-Game)**:
+  - **Snow Rider 3D** (Three.js alpine slope, rolling snowballs, snowmen, chasm plank bridges, ski jump Air Tricks, Gift Magnet / Frost Shield / Turbo Wax Gem power-ups, and 5-question Math Revive on crash).
+  - **Milo Quest: Spell Arena** (Prodigy-style animated 2D Canvas spell combat across Adventure Quests, 24/7 World Boss Raids, and 1v1 Friend Duels, with summonable Gem Battle Pets & Elixirs).
+  - **Online Math Chess** (powered by `chess.js` with friend tables, Milo Bot AI, crisp Staunton SVGs, an Equation Power Lock every 3 turns, and Gem Tactical Hints).
+  - **Bastion Math Tower Defense** (strategy TD with 4 upgradeable towers, Math Supply Drops, Gem Freeze Novas & Overcharge, and 5-question Math Revive).
+  - **Turbo Math Grand Prix** (live online multiplayer & AI highway racing with Nitro streaks and Gem boosters).
 - **Installable Web App (PWA)**: One-tap **Install MiloMath as an App** inside Settings for fullscreen launch on desktop, Chromebook, or mobile.
 
 ## Web Development (`web/`)

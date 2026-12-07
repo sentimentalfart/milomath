@@ -189,5 +189,37 @@ describe('MiloMath Hardened Backend API', () => {
     expect(overview.status).toBe(200);
     expect(overview.body.boss.name).toBeTruthy();
     expect(overview.body.snowSlope.topScores[0].bestScore).toBe(1450);
+
+    // Spend gems inside game + fetch per-game leaderboard
+    const spend = await request(app)
+      .post('/api/arcade/spend-gems')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ amount: 25, reason: 'Frost Shield' });
+    expect(spend.status).toBe(200);
+    expect(spend.body.progress.gems).toBe(170);
+
+    const failSpend = await request(app)
+      .post('/api/arcade/spend-gems')
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ amount: 150, reason: 'Too expensive' });
+    expect(failSpend.status).toBe(400);
+
+    const tdScore = await request(app)
+      .post('/api/arcade/score')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        gameId: 'tower_defense',
+        score: 18,
+        revivesCompleted: 1,
+        earnedXp: 40,
+        earnedGems: 10,
+      });
+    expect(tdScore.status).toBe(200);
+
+    const tdLb = await request(app)
+      .get('/api/arcade/leaderboard/tower_defense')
+      .set('Authorization', `Bearer ${tokenA}`);
+    expect(tdLb.status).toBe(200);
+    expect(tdLb.body.entries[0].bestScore).toBe(18);
   });
 });

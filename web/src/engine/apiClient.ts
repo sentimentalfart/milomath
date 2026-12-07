@@ -1,7 +1,9 @@
 import type {
+  ArcadeGameId,
   ArcadeOverview,
   BotRival,
   FriendsOverview,
+  GameLeaderboardEntry,
   UserAccount,
   UserProgressSnapshot,
   UserSearchResult,
@@ -257,7 +259,7 @@ export async function fetchArcadeOverview(token: string): Promise<ArcadeOverview
 export async function submitArcadeScore(
   token: string,
   payload: {
-    gameId: 'snow_rider_3d' | 'boss_raid' | 'gold_rush' | 'multiplayer_arena';
+    gameId: ArcadeGameId;
     score: number;
     revivesCompleted: number;
     earnedXp: number;
@@ -276,4 +278,28 @@ export async function submitArcadeScore(
     bestScore: res.bestScore,
     progress: sanitizeSnapshot(res.progress),
   };
+}
+
+export async function spendArcadeGems(
+  token: string,
+  amount: number,
+  reason: string
+): Promise<UserProgressSnapshot> {
+  const res = await apiJson<{ progress: UserProgressSnapshot }>('/api/arcade/spend-gems', {
+    method: 'POST',
+    token,
+    body: { amount, reason },
+  });
+  return sanitizeSnapshot(res.progress);
+}
+
+export async function fetchGameLeaderboard(
+  token: string,
+  gameId: ArcadeGameId
+): Promise<GameLeaderboardEntry[]> {
+  const res = await apiJson<{ entries: GameLeaderboardEntry[] }>(
+    `/api/arcade/leaderboard/${gameId}`,
+    { token }
+  );
+  return Array.isArray(res.entries) ? res.entries : [];
 }

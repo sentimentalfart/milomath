@@ -1,55 +1,78 @@
 import { useEffect, useState } from 'react';
-import { Coins, Gamepad2, Snowflake, Swords, Users, Wifi, WifiOff } from 'lucide-react';
-import { fetchArcadeOverview, submitArcadeScore } from '../engine/apiClient';
+import {
+  Crown,
+  Flame,
+  Gamepad2,
+  Gem,
+  Shield,
+  Snowflake,
+  Swords,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
+import { fetchArcadeOverview, fetchGameLeaderboard, submitArcadeScore } from '../engine/apiClient';
 import type { MiloRealtimeClient, WsConnectionStatus } from '../engine/realtimeClient';
 import type {
+  ArcadeGameId,
   ArcadeOverview,
   CourseSpec,
+  GameLeaderboardEntry,
   MathQuestion,
   UnitSpec,
   UserProgressSnapshot,
 } from '../types/models';
-import { MultiplayerRoom } from '../components/games/MultiplayerRoom';
+import { MathChess } from '../components/games/MathChess';
+import { MathGrandPrix } from '../components/games/MathGrandPrix';
+import { MathTowerDefense } from '../components/games/MathTowerDefense';
+import { MiloQuestRPG } from '../components/games/MiloQuestRPG';
 import { SnowRider3D } from '../components/games/SnowRider3D';
-import { WaygroundArena247 } from '../components/games/WaygroundArena247';
 
-type ActiveGameMode = 'hub' | 'snow_rider' | 'multiplayer' | 'boss_247' | 'gold_247';
+type ActiveGameMode =
+  'hub' | 'snow_rider' | 'milo_quest' | 'math_chess' | 'tower_defense' | 'multiplayer';
 
 export function ArcadePage({
   course,
   units,
   progress,
+  currentUserId,
   questionPool,
   authToken,
   realtime,
   wsStatus,
   initialMode = 'hub',
+  onSpendGems,
   onLocalReward,
   onSyncServerProgress,
 }: {
   course: CourseSpec | undefined;
   units: UnitSpec[];
   progress: UserProgressSnapshot;
+  currentUserId: number;
   questionPool: MathQuestion[];
   authToken: string | null;
   realtime: MiloRealtimeClient;
   wsStatus: WsConnectionStatus;
   initialMode?: ActiveGameMode;
+  onSpendGems: (amount: number, reason: string) => Promise<void>;
   onLocalReward: (xp: number, gems: number) => void;
   onSyncServerProgress: (next: UserProgressSnapshot) => void;
 }) {
   const [activeMode, setActiveMode] = useState<ActiveGameMode>(initialMode);
   const [overview, setOverview] = useState<ArcadeOverview | null>(null);
+  const [tdLeaderboard, setTdLeaderboard] = useState<GameLeaderboardEntry[]>([]);
 
   useEffect(() => {
     if (!authToken) return;
     fetchArcadeOverview(authToken)
       .then((ov) => setOverview(ov))
       .catch(() => {});
+    fetchGameLeaderboard(authToken, 'tower_defense')
+      .then((rows) => setTdLeaderboard(rows))
+      .catch(() => {});
   }, [authToken]);
 
   const handleArcadeReward = async (payload: {
-    gameId: 'snow_rider_3d' | 'boss_raid' | 'gold_rush' | 'multiplayer_arena';
+    gameId: ArcadeGameId;
     score: number;
     revivesCompleted: number;
     earnedXp: number;
@@ -61,7 +84,7 @@ export function ArcadePage({
         onSyncServerProgress(res.progress);
         return;
       } catch {
-        // Fallback locally if temporarily offline
+        // Fallback offline cleanly
       }
     }
     onLocalReward(payload.earnedXp, payload.earnedGems);
@@ -72,7 +95,9 @@ export function ArcadePage({
       <SnowRider3D
         questionPool={questionPool}
         equippedSledId={progress.equippedSledId}
+        userGems={progress.gems}
         snowSlope={overview?.snowSlope}
+        onSpendGems={onSpendGems}
         onReportLiveDistance={(dist) => {
           if (authToken) realtime.send({ type: 'snow:progress', distance: dist });
         }}
@@ -93,18 +118,81 @@ export function ArcadePage({
     );
   }
 
+  if (activeMode === 'milo_quest') {
+    return (
+      <MiloQuestRPG
+        questionPool={questionPool}
+        userGems={progress.gems}
+        currentUserId={currentUserId}
+        authToken={authToken}
+        realtime={realtime}
+        initialBoss={overview?.boss}
+        initialDuelRooms={overview?.duelRooms}
+        onSpendGems={onSpendGems}
+        onCreditRewards={async (res) => {
+          await handleArcadeReward({
+            gameId: 'milo_quest',
+            ...res,
+          });
+        }}
+        onExit={() => setActiveMode('hub')}
+      />
+    );
+  }
+
+  if (activeMode === 'math_chess') {
+    return (
+      <MathChess
+        questionPool={questionPool}
+        userGems={progress.gems}
+        currentUserId={currentUserId}
+        authToken={authToken}
+        realtime={realtime}
+        initialChessRooms={overview?.chessRooms}
+        onSpendGems={onSpendGems}
+        onCreditRewards={async (res) => {
+          await handleArcadeReward({
+            gameId: 'math_chess',
+            ...res,
+          });
+        }}
+        onExit={() => setActiveMode('hub')}
+      />
+    );
+  }
+
+  if (activeMode === 'tower_defense') {
+    return (
+      <MathTowerDefense
+        questionPool={questionPool}
+        userGems={progress.gems}
+        leaderboard={tdLeaderboard}
+        onSpendGems={onSpendGems}
+        onCreditRewards={async (res) => {
+          await handleArcadeReward({
+            gameId: 'tower_defense',
+            ...res,
+          });
+        }}
+        onExit={() => setActiveMode('hub')}
+      />
+    );
+  }
+
   if (activeMode === 'multiplayer') {
     return (
-      <MultiplayerRoom
+      <MathGrandPrix
         units={units}
         course={course}
         questionPool={questionPool}
         authToken={authToken}
+        userGems={progress.gems}
         realtime={realtime}
         publicRooms={overview?.publicRooms || []}
+        onSpendGems={onSpendGems}
         onCompleteMatch={async (match) => {
           await handleArcadeReward({
-            gameId: 'multiplayer_arena',
+            gameId: 'grand_prix',
             score: match.score,
             revivesCompleted: 0,
             earnedXp: match.earnedXp,
@@ -116,68 +204,60 @@ export function ArcadePage({
     );
   }
 
-  if (activeMode === 'boss_247' || activeMode === 'gold_247') {
-    return (
-      <WaygroundArena247
-        initialMode={activeMode === 'boss_247' ? 'boss' : 'goldrush'}
-        questionPool={questionPool}
-        authToken={authToken}
-        realtime={realtime}
-        initialBoss={overview?.boss}
-        initialGoldRush={overview?.goldRush}
-        onCreditRewards={handleArcadeReward}
-        onExit={() => setActiveMode('hub')}
-      />
-    );
-  }
-
   return (
     <div className="space-y-6">
       <div className="milo-card flex flex-wrap items-center justify-between gap-4 rounded-3xl border-[#38BDF8]/40 p-5 sm:p-6">
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-cyan-400 uppercase">
             <Gamepad2 className="h-4 w-4" />
-            MiloMath Live Arcade &amp; 24/7 Worlds
+            MiloMath AAA Game Studio • 5 Playable Worlds
           </div>
           <h1 className="mt-1 text-xl font-extrabold sm:text-2xl">
-            Play 3D &amp; Online Math Modes
+            Play, Battle, Race &amp; Earn Gems
           </h1>
           <p className="mt-1 text-xs text-[var(--milo-text-secondary)]">
-            School-appropriate practice games with live multiplayer rooms, persistent 24/7
-            Wayground-style worlds, and 5-question math revives!
+            Spend Gems inside games for shields, pets, hints, and nitro boosts—every crash or
+            knockout unlocks a 5-question math revive!
           </p>
         </div>
 
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-extrabold ${
-            wsStatus === 'connected'
-              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-              : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-          }`}
-        >
-          {wsStatus === 'connected' ? (
-            <>
-              <Wifi className="h-3.5 w-3.5" /> Server Live ({overview?.onlineCount ?? 1} online)
-            </>
-          ) : (
-            <>
-              <WifiOff className="h-3.5 w-3.5" /> {authToken ? 'Reconnecting...' : 'Solo Offline'}
-            </>
-          )}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-extrabold text-cyan-300">
+            <Gem className="h-3.5 w-3.5" /> {progress.gems} Gems
+          </span>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-extrabold ${
+              wsStatus === 'connected'
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+            }`}
+          >
+            {wsStatus === 'connected' ? (
+              <>
+                <Wifi className="h-3.5 w-3.5" /> Online ({overview?.onlineCount ?? 1})
+              </>
+            ) : (
+              <>
+                <WifiOff className="h-3.5 w-3.5" /> {authToken ? 'Syncing...' : 'Solo'}
+              </>
+            )}
+          </span>
+        </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      {/* 5 Flagship Games Grid */}
+      <div className="grid gap-4 md:grid-cols-2">
         {/* 1. Snow Rider 3D */}
-        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-sky-400/50 p-5">
+        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-sky-400/50 bg-gradient-to-br from-sky-950/60 to-transparent p-5">
           <div className="space-y-2">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/20 px-3 py-1 text-[11px] font-extrabold text-sky-300">
-              <Snowflake className="h-3.5 w-3.5" /> 3D WEBGL + 5-Q MATH REVIVE
+              <Snowflake className="h-3.5 w-3.5" /> 3D DOWNHILL + GEM POWER-UPS
             </div>
-            <h2 className="text-lg font-extrabold">Snow Rider 3D</h2>
+            <h2 className="text-xl font-extrabold">Snow Rider 3D</h2>
             <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
-              Steer your unlocked sled down an endless alpine slope, launch off wooden ramps, and
-              grab gifts. Crash? Solve 5 dynamic math questions to revive!
+              Real alpine downhill carving past rolling snowballs, pine trees, snowmen, and chasm
+              plank bridges! Launch ski ramps for Air Tricks, grab Gifts (+2 💎), use Frost Shields,
+              and solve 5 problems when you crash.
             </p>
           </div>
           <button
@@ -185,76 +265,98 @@ export function ArcadePage({
             onClick={() => setActiveMode('snow_rider')}
             className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#0284C7] bg-[#0EA5E9] px-4 py-3 text-xs font-extrabold text-white"
           >
-            Play Snow Rider 3D
+            Drop Into Snow Rider 3D
           </button>
         </div>
 
-        {/* 2. Online Multiplayer Practice */}
-        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-blue-500/50 p-5">
+        {/* 2. Milo Quest RPG (Prodigy-Style Online Spell Arena) */}
+        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-purple-500/50 bg-gradient-to-br from-purple-950/60 to-transparent p-5">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/20 px-3 py-1 text-[11px] font-extrabold text-blue-300">
-              <Users className="h-3.5 w-3.5" /> LIVE ROOMS ({overview?.publicRooms.length ?? 0}{' '}
-              OPEN)
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-purple-500/20 px-3 py-1 text-[11px] font-extrabold text-purple-300">
+              <Swords className="h-3.5 w-3.5" /> PRODIGY-STYLE RPG • 24/7 BOSS • 1V1 DUELS
             </div>
-            <h2 className="text-lg font-extrabold">Online Multiplayer Practice</h2>
+            <h2 className="text-xl font-extrabold">Milo Quest: Spell Arena</h2>
             <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
-              Create or join a live 4-letter room code to race friends through synchronized math
-              problems with real-time progress bars.
+              Cast Frost Bolts, Solar Flares, and Astral Beams across Adventure Quests, 24/7 Server
+              World Boss Raids, or 1v1 Friend Duels! Summon Battle Pets and drink Elixirs using
+              Gems.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => setActiveMode('multiplayer')}
-            className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#1D4ED8] bg-[#2563EB] px-4 py-3 text-xs font-extrabold text-white"
+            onClick={() => setActiveMode('milo_quest')}
+            className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#7C3AED] bg-[#8B5CF6] px-4 py-3 text-xs font-extrabold text-white"
           >
-            Open Multiplayer Rooms
+            Enter Spell Arena
           </button>
         </div>
 
-        {/* 3. Wayground 24/7 Boss Raid */}
-        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-rose-500/50 p-5">
+        {/* 3. Online Math Chess */}
+        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-emerald-500/50 bg-gradient-to-br from-emerald-950/50 to-transparent p-5">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/20 px-3 py-1 text-[11px] font-extrabold text-rose-300">
-              <Swords className="h-3.5 w-3.5" /> 24/7 SERVER BOSS • LVL {overview?.boss.level ?? 1}
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1 text-[11px] font-extrabold text-emerald-300">
+              <Crown className="h-3.5 w-3.5" /> ONLINE TABLES ({overview?.chessRooms?.length ?? 0}{' '}
+              OPEN) + MILO BOT
             </div>
-            <h2 className="text-lg font-extrabold">
-              24/7 Math Boss Raid ({overview?.boss.name ?? 'Glacier Golem'})
-            </h2>
+            <h2 className="text-xl font-extrabold">Online Math Chess</h2>
             <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
-              Persistent world boss running 24/7 on the server! Team up with anyone online to drain
-              shared Boss HP—if shockwaves break your shield, solve 5 questions to revive.
+              Challenge friends online or battle Milo Bot with crisp Staunton pieces! Every 3 turns
+              unlocks a quick Equation Power Gate (+5 💎 &amp; +15s), plus spend Gems for Tactical
+              Hints.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => setActiveMode('boss_247')}
-            className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#B91C1C] bg-[#EF4444] px-4 py-3 text-xs font-extrabold text-white"
+            onClick={() => setActiveMode('math_chess')}
+            className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#059669] bg-[#10B981] px-4 py-3 text-xs font-extrabold text-white"
           >
-            Join 24/7 Boss Raid
+            Play Math Chess
           </button>
         </div>
 
-        {/* 4. Wayground 24/7 Gold Rush Blitz */}
-        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-amber-500/50 p-5">
+        {/* 4. Bastion Math Tower Defense */}
+        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-amber-500/50 bg-gradient-to-br from-amber-950/45 to-transparent p-5">
           <div className="space-y-2">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1 text-[11px] font-extrabold text-amber-300">
-              <Coins className="h-3.5 w-3.5" /> 24/7 ROLLING ROUNDS • #
-              {overview?.goldRush.roundId ?? 1}
+              <Shield className="h-3.5 w-3.5" /> STRATEGY TD • 24/7 WAVE RECORDS
             </div>
-            <h2 className="text-lg font-extrabold">24/7 Gold Rush Blitz</h2>
+            <h2 className="text-xl font-extrabold">Bastion Tower Defense</h2>
             <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
-              Continuous 3-minute live rounds! Move across the arena grabbing Math Vaults while
-              dodging Ice Whirlwinds (knockouts trigger the 5-question revive).
+              Build &amp; upgrade Archer, Frost, Tesla, and Mortar towers along the alpine valley!
+              Trigger Math Supply Drops for Gold, unleash Freeze Novas with Gems, and solve 5
+              problems on breach.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => setActiveMode('gold_247')}
+            onClick={() => setActiveMode('tower_defense')}
             className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#B45309] bg-[#F59E0B] px-4 py-3 text-xs font-extrabold text-slate-950"
           >
-            Enter 24/7 Gold Rush
+            Defend the Bastion
           </button>
         </div>
+      </div>
+
+      {/* 5. Featured Wide Banner: Turbo Math Grand Prix */}
+      <div className="milo-card flex flex-wrap items-center justify-between gap-4 rounded-3xl border-blue-500/50 bg-gradient-to-r from-blue-950/70 via-slate-900 to-cyan-950/50 p-5 sm:p-6">
+        <div className="max-w-xl space-y-1.5">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/20 px-3 py-1 text-[11px] font-extrabold text-blue-300">
+            <Flame className="h-3.5 w-3.5 text-orange-400" /> LIVE HIGHWAY MULTIPLAYER •{' '}
+            {overview?.publicRooms.length ?? 0} TRACKS OPEN
+          </div>
+          <h2 className="text-xl font-extrabold">Turbo Math Grand Prix</h2>
+          <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
+            Race friends live across 4 neon lanes or challenge AI pace cars! Chain fast answers to
+            ignite Hyper Nitro flames, or load a Nitro Booster Tank with Gems.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setActiveMode('multiplayer')}
+          className="milo-tactile-btn rounded-2xl border-b-4 border-[#1D4ED8] bg-[#2563EB] px-6 py-3.5 text-xs font-extrabold text-white"
+        >
+          Launch Grand Prix
+        </button>
       </div>
     </div>
   );

@@ -27,6 +27,7 @@ import {
   purchaseShopItem,
   pushProgressToCloud,
   registerAccount,
+  spendArcadeGems,
 } from './engine/apiClient';
 import { MiloRealtimeClient, type WsConnectionStatus } from './engine/realtimeClient';
 import { getShopItem } from './engine/shopCatalog';
@@ -72,6 +73,7 @@ export function App() {
   );
   const [demoProgress, setDemoProgress] = useState<UserProgressSnapshot | null>(null);
   const [authToken, setAuthToken] = useState<string | null>(() => getStoredAuthToken());
+  const [currentUserId, setCurrentUserId] = useState<number>(0);
   const [showAuthScreen, setShowAuthScreen] = useState<boolean>(() => !getStoredAuthToken());
 
   const [courses, setCourses] = useState<CourseSpec[]>([]);
@@ -82,7 +84,7 @@ export function App() {
 
   const [tab, setTab] = useState<TabId>('path');
   const [arcadeInitialMode, setArcadeInitialMode] = useState<
-    'hub' | 'snow_rider' | 'multiplayer' | 'boss_247' | 'gold_247'
+    'hub' | 'snow_rider' | 'milo_quest' | 'math_chess' | 'tower_defense' | 'multiplayer'
   >('hub');
   const [activeSession, setActiveSession] = useState<ActivePlayerSession | null>(null);
 
@@ -170,6 +172,7 @@ export function App() {
           try {
             const me = await fetchMe(storedTok);
             if (!cancelled) {
+              setCurrentUserId(me.user.id);
               working = saveProgressToVault(mergeProgressSnapshots(working, me.progress));
               setRealProgress(working);
               setShowAuthScreen(false);
@@ -430,6 +433,7 @@ export function App() {
           const auth = await loginAccount(username, password);
           setStoredAuthToken(auth.token);
           setAuthToken(auth.token);
+          setCurrentUserId(auth.user.id);
           const merged = saveProgressToVault(auth.progress);
           setRealProgress(merged);
           setShowAuthScreen(false);
@@ -441,6 +445,7 @@ export function App() {
           });
           setStoredAuthToken(auth.token);
           setAuthToken(auth.token);
+          setCurrentUserId(auth.user.id);
           const merged = saveProgressToVault(auth.progress);
           setRealProgress(merged);
           setShowAuthScreen(false);
@@ -729,6 +734,7 @@ export function App() {
                     course={activeCourse}
                     units={units}
                     progress={progress}
+                    currentUserId={currentUserId}
                     questionPool={arcadePool}
                     authToken={isDemoMode ? null : authToken}
                     realtime={realtime}
@@ -745,6 +751,21 @@ export function App() {
                     onSyncServerProgress={(next) => {
                       const saved = saveProgressToVault(next);
                       setRealProgress(saved);
+                    }}
+                    onSpendGems={async (amount, reason) => {
+                      if (progress.gems < amount) {
+                        throw new Error(`Need ${amount} Gems (you have ${progress.gems}).`);
+                      }
+                      if (authToken && !isDemoMode && cloudConfigured) {
+                        const updated = await spendArcadeGems(authToken, amount, reason);
+                        const saved = saveProgressToVault(updated);
+                        setRealProgress(saved);
+                        return;
+                      }
+                      mutateProgress((p) => {
+                        if (p.gems < amount) return p;
+                        return { ...p, gems: p.gems - amount };
+                      });
                     }}
                   />
                 )}
