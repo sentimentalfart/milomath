@@ -1,0 +1,15 @@
+.gradle/
+.kotlin/
+.stitch/
+.handoversummary.md
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.env*
+*.keystore
+*.jks
+web/node_modules/
+web/dist/
+web/.env*

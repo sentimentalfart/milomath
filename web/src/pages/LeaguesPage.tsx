@@ -1,0 +1,83 @@
+import { Medal, Trophy } from 'lucide-react';
+import { buildWeeklyLeaderboard, evaluateBadges } from '../engine/socialAndBadges';
+import type { UserProgressSnapshot } from '../types/models';
+
+export function LeaguesPage({ progress }: { progress: UserProgressSnapshot }) {
+  const { tierName, entries } = buildWeeklyLeaderboard(progress);
+  const badges = evaluateBadges(progress);
+
+  return (
+    <div className="space-y-6">
+      <div className="milo-card rounded-3xl p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Trophy className="h-5 w-5 text-amber-400" />
+            <div>
+              <div className="text-xs font-extrabold text-amber-400 uppercase">{tierName}</div>
+              <h2 className="text-lg font-extrabold">Weekly Practice League</h2>
+            </div>
+          </div>
+          <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 text-xs font-extrabold text-emerald-300">
+            Zero Social Risk • Offline Bots
+          </span>
+        </div>
+
+        <div className="space-y-2">
+          {entries.map((row, idx) => (
+            <div
+              key={row.id}
+              className={`flex items-center justify-between rounded-2xl border px-4 py-3 ${
+                row.isUser
+                  ? 'border-blue-500 bg-blue-500/15'
+                  : 'border-[var(--milo-border)] bg-[var(--milo-surface-elevated)]'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <span className="font-mono-math w-6 text-sm font-extrabold text-[var(--milo-text-muted)]">
+                  #{idx + 1}
+                </span>
+                <div>
+                  <div className="text-sm font-extrabold">
+                    {row.name}{' '}
+                    <span className="ml-1 rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-blue-300">
+                      {row.badgeTag}
+                    </span>
+                  </div>
+                  <div className="text-xs text-[var(--milo-text-muted)]">{row.personality}</div>
+                </div>
+              </div>
+              <div className="font-mono-math text-sm font-extrabold text-amber-300">
+                {row.weeklyXp} XP
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="milo-card rounded-3xl p-5 space-y-3">
+        <div className="flex items-center gap-2 text-xs font-extrabold text-purple-300 uppercase">
+          <Medal className="h-4 w-4" />
+          Achievement Badges ({badges.filter((b) => b.unlocked).length}/{badges.length})
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {badges.map((b) => (
+            <div
+              key={b.id}
+              className={`rounded-2xl border p-3.5 ${
+                b.unlocked
+                  ? 'border-emerald-500/50 bg-emerald-500/10'
+                  : 'border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] opacity-60'
+              }`}
+            >
+              <div className="text-sm font-extrabold">
+                {b.unlocked ? '★ ' : '🔒 '}
+                {b.title}
+              </div>
+              <div className="mt-1 text-xs text-[var(--milo-text-muted)]">{b.description}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

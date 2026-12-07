@@ -1,0 +1,62 @@
+@import 'tailwindcss';
+
+:root {
+  color-scheme: dark;
+  --milo-bg: #070b14;
+  --milo-surface: #101726;
+  --milo-surface-elevated: #182236;
+  --milo-subtle: #141e33;
+  --milo-border: #26354d;
+  --milo-text: #f8fafc;
+  --milo-text-secondary: #cbd5e1;
+  --milo-text-muted: #94a3b8;
+}
+
+html.light {
+  color-scheme: light;
+  --milo-bg: #f6f8fc;
+  --milo-surface: #ffffff;
+  --milo-surface-elevated: #f1f5f9;
+  --milo-subtle: #eef2ff;
+  --milo-border: #d7e0ef;
+  --milo-text: #0f172a;
+  --milo-text-secondary: #334155;
+  --milo-text-muted: #64748b;
+}
+
+body {
+  margin: 0;
+  font-family:
+    'Plus Jakarta Sans',
+    system-ui,
+    -apple-system,
+    sans-serif;
+  background-color: var(--milo-bg);
+  color: var(--milo-text);
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-math {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+.milo-card {
+  background-color: var(--milo-surface);
+  border: 1.5px solid var(--milo-border);
+  box-shadow: 0 4px 0 rgba(15, 23, 42, 0.35);
+}
+
+html.light .milo-card {
+  box-shadow: 0 4px 0 rgba(148, 163, 184, 0.25);
+}
+
+.milo-tactile-btn {
+  transition:
+    transform 0.08s ease,
+    box-shadow 0.08s ease,
+    filter 0.15s ease;
+}
+
+.milo-tactile-btn:active:not(:disabled) {
+  transform: translateY(2px);
+}

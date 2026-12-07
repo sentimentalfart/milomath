@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MiloMath</string>
+    <string name="widget_name">Milo Streak &amp; Mood (2x1)</string>
+    <string name="widget_description">Non-squished 2x1 Milo streak widget with mood-reactive art and live school exam countdown.</string>
+    <string name="widget_clock_name">Exam Live Countdown (2x1)</string>
+    <string name="widget_clock_description">Live Days, Hours, Mins, Secs countdown tailored to your local school &amp; math course.</string>
+    <string name="widget_goal_name">Daily Goal &amp; Pace (2x2)</string>
+    <string name="widget_goal_description">2x2 dashboard widget showing Milo art, daily goal, XP velocity, and predicted finish date.</string>
+    <string name="widget_mini_name">Mini Streak Pill (2x1)</string>
+    <string name="widget_mini_description">Ultra-clean compact streak and course pill for one-tap daily practice.</string>
+</resources>
