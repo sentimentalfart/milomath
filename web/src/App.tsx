@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ClipboardCheck,
   Clock,
+  Cloud,
   Compass,
   Dumbbell,
   Flame,
   Gem,
-  KeyRound,
   Luggage,
   School,
   Settings,
@@ -14,13 +14,16 @@ import {
   Snowflake,
   Trophy,
 } from 'lucide-react';
+import { AuthOnboarding } from './components/AuthOnboarding';
 import { LessonPlayer, type ActivePlayerSession } from './components/LessonPlayer';
+import { CountdownCalendarModal, CourseSchoolModal, StreakVaultModal } from './components/Modals';
 import {
-  CountdownCalendarModal,
-  CourseSchoolModal,
-  RestoreSyncModal,
-  StreakVaultModal,
-} from './components/Modals';
+  fetchMe,
+  isCloudConfigured,
+  loginAccount,
+  pushProgressToCloud,
+  registerAccount,
+} from './engine/apiClient';
 import {
   buildDailyLessons,
   buildFinalExamQuestions,
@@ -32,11 +35,14 @@ import {
 } from './engine/curriculumLoader';
 import { calculatePace, normalizeProgressForDay } from './engine/pacing';
 import {
+  clearStoredAuthToken,
   createDefaultProgressSnapshot,
   getLocalEpochDay,
+  getStoredAuthToken,
   loadProgressFromVault,
   mergeProgressSnapshots,
   saveProgressToVault,
+  setStoredAuthToken,
 } from './engine/storage';
 import { LeaguesPage } from './pages/LeaguesPage';
 import { PathPage } from './pages/PathPage';
@@ -52,7 +58,8 @@ export function App() {
     loadProgressFromVault()
   );
   const [demoProgress, setDemoProgress] = useState<UserProgressSnapshot | null>(null);
-  const [cookieChunks, setCookieChunks] = useState(1);
+  const [authToken, setAuthToken] = useState<string | null>(() => getStoredAuthToken());
+  const [showAuthScreen, setShowAuthScreen] = useState<boolean>(() => !getStoredAuthToken());
 
   const [courses, setCourses] = useState<CourseSpec[]>([]);
   const [schools, setSchools] = useState<SchoolProfile[]>([]);
@@ -65,20 +72,20 @@ export function App() {
 
   const [showCourseModal, setShowCourseModal] = useState(false);
   const [showStreakModal, setShowStreakModal] = useState(false);
-  const [showRestoreModal, setShowRestoreModal] = useState(false);
   const [showCountdownModal, setShowCountdownModal] = useState(false);
   const [nowMillis, setNowMillis] = useState(() => Date.now());
 
   const isDemoMode = demoProgress !== null;
   const progress = demoProgress ?? realProgress;
+  const cloudConfigured = isCloudConfigured();
 
-  // Live clock tick (1s) for countdown pill
+  // Live 1s countdown clock tick
   useEffect(() => {
     const t = setInterval(() => setNowMillis(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
 
-  // Apply light/dark theme class on <html>
+  // Theme class
   useEffect(() => {
     const root = document.documentElement;
     const prefersLight =
@@ -89,7 +96,7 @@ export function App() {
     else root.classList.remove('light');
   }, [progress.darkThemePref]);
 
-  // Initial load of catalog, schools, and active course units
+  // Initial load: catalog, schools, cloud account check, and course units
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -99,21 +106,41 @@ export function App() {
         setCourses(cList);
         setSchools(sList);
 
-        const activeSchool = sList.find((s) => s.id === realProgress.selectedSchoolId) || sList[0];
-        const normalized = normalizeProgressForDay(realProgress, activeSchool);
-        if (
-          normalized.todayEpochDay !== realProgress.todayEpochDay ||
-          normalized.isMiloFrozen !== realProgress.isMiloFrozen
-        ) {
-          const res = saveProgressToVault(normalized);
-          setRealProgress(res.saved);
-          setCookieChunks(res.cookieChunks);
+        let working = realProgress;
+        const storedTok = getStoredAuthToken();
+        if (storedTok && cloudConfigured) {
+          try {
+            const me = await fetchMe(storedTok);
+            if (!cancelled) {
+              working = saveProgressToVault(mergeProgressSnapshots(working, me.progress));
+              setRealProgress(working);
+              setShowAuthScreen(false);
+            }
+          } catch {
+            // Token expired or invalid: prompt sign in calmly
+            if (!cancelled) {
+              clearStoredAuthToken();
+              setAuthToken(null);
+              setShowAuthScreen(true);
+            }
+          }
         }
 
-        const cUnits = await fetchCourseUnits(normalized.activeCourseId);
-        if (cancelled) return;
-        setUnits(cUnits);
-        setLoading(false);
+        const activeSchool = sList.find((s) => s.id === working.selectedSchoolId) || sList[0];
+        const normalized = normalizeProgressForDay(working, activeSchool);
+        if (
+          normalized.todayEpochDay !== working.todayEpochDay ||
+          normalized.isMiloFrozen !== working.isMiloFrozen
+        ) {
+          working = saveProgressToVault(normalized);
+          if (!cancelled) setRealProgress(working);
+        }
+
+        const cUnits = await fetchCourseUnits(working.activeCourseId);
+        if (!cancelled) {
+          setUnits(cUnits);
+          setLoading(false);
+        }
       } catch (err) {
         if (!cancelled) {
           setLoadError(err instanceof Error ? err.message : 'Unable to load courses.');
@@ -149,12 +176,22 @@ export function App() {
       }
       setRealProgress((prev) => {
         const next = updater(prev);
-        const { saved, cookieChunks: chunks } = saveProgressToVault(next);
-        setCookieChunks(chunks);
+        const saved = saveProgressToVault(next);
+        if (authToken && cloudConfigured) {
+          pushProgressToCloud(authToken, saved)
+            .then((cloudRes) => {
+              setRealProgress((curr) =>
+                curr.saveRevision <= cloudRes.progress.saveRevision
+                  ? saveProgressToVault(mergeProgressSnapshots(curr, cloudRes.progress))
+                  : curr
+              );
+            })
+            .catch(() => {});
+        }
         return saved;
       });
     },
-    [isDemoMode]
+    [isDemoMode, authToken, cloudConfigured]
   );
 
   const activeCourse = useMemo(
@@ -174,7 +211,6 @@ export function App() {
 
   const allLessons = useMemo(() => units.flatMap((u) => u.lessons), [units]);
 
-  // Countdown badge text
   const countdownShort = useMemo(() => {
     const rem = Math.max(0, progress.examTargetEpochMillis - nowMillis);
     const d = Math.floor(rem / 86_400_000);
@@ -243,12 +279,14 @@ export function App() {
       unitTestOutId,
       unitMiniTestId,
       isMilestones,
+      isPlacement,
     }: {
       scorePercent: number;
       xpEarned: number;
       unitTestOutId?: number;
       unitMiniTestId?: number;
       isMilestones?: boolean;
+      isPlacement?: boolean;
     }) => {
       const today = getLocalEpochDay();
       mutateProgress((prev) => {
@@ -278,8 +316,7 @@ export function App() {
           testedOutUnits: testedOut,
           unitAccuracy: unitAcc,
           bestMilestonesPercent: bestMile,
-          hasCompletedPlacement:
-            !unitTestOutId && !unitMiniTestId && !isMilestones ? true : prev.hasCompletedPlacement,
+          hasCompletedPlacement: isPlacement ? true : prev.hasCompletedPlacement,
           activeStudyEpochDays: Array.from(new Set([...prev.activeStudyEpochDays, today])),
         };
       });
@@ -303,8 +340,8 @@ export function App() {
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--milo-bg)]">
-        <div className="text-center space-y-3">
-          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-blue-500 border-t-transparent" />
+        <div className="space-y-3 text-center">
+          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-[#2563EB] border-t-transparent" />
           <p className="text-sm font-bold text-[var(--milo-text-secondary)]">
             Loading MiloMath Studio...
           </p>
@@ -316,11 +353,44 @@ export function App() {
   if (loadError) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--milo-bg)] p-6">
-        <div className="milo-card max-w-md rounded-3xl p-6 text-center space-y-3">
-          <p className="text-base font-extrabold text-rose-400">Could not load math data</p>
+        <div className="milo-card max-w-md space-y-3 rounded-3xl p-6 text-center">
+          <p className="text-base font-extrabold text-[#EF4444]">Could not load math data</p>
           <p className="text-xs text-[var(--milo-text-secondary)]">{loadError}</p>
         </div>
       </div>
+    );
+  }
+
+  if (showAuthScreen && !isDemoMode) {
+    return (
+      <AuthOnboarding
+        courses={courses}
+        schools={schools}
+        cloudAvailable={cloudConfigured}
+        onLogin={async (username, password) => {
+          const auth = await loginAccount(username, password);
+          setStoredAuthToken(auth.token);
+          setAuthToken(auth.token);
+          const merged = saveProgressToVault(auth.progress);
+          setRealProgress(merged);
+          setShowAuthScreen(false);
+        }}
+        onRegister={async (payload) => {
+          const auth = await registerAccount({
+            ...payload,
+            initialProgress: realProgress,
+          });
+          setStoredAuthToken(auth.token);
+          setAuthToken(auth.token);
+          const merged = saveProgressToVault(auth.progress);
+          setRealProgress(merged);
+          setShowAuthScreen(false);
+        }}
+        onStartDemo={() => {
+          setDemoProgress(createDefaultProgressSnapshot());
+          setShowAuthScreen(false);
+        }}
+      />
     );
   }
 
@@ -334,13 +404,15 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[var(--milo-bg)] text-[var(--milo-text)]">
-      {/* Demo Mode Top Banner */}
       {isDemoMode && (
-        <div className="sticky top-0 z-40 flex items-center justify-between gap-3 bg-amber-400 px-4 py-2 text-xs font-extrabold text-slate-950">
-          <span>DEMO MODE ON • Nothing is saved to cookies (Real progress is safe)</span>
+        <div className="sticky top-0 z-40 flex items-center justify-between gap-3 bg-[#F59E0B] px-4 py-2 text-xs font-extrabold text-slate-950">
+          <span>DEMO MODE ON • Nothing is saved to your account</span>
           <button
             type="button"
-            onClick={() => setDemoProgress(null)}
+            onClick={() => {
+              setDemoProgress(null);
+              if (!authToken) setShowAuthScreen(true);
+            }}
             className="rounded-full bg-slate-950 px-3 py-1 text-white"
           >
             Exit Demo
@@ -348,7 +420,6 @@ export function App() {
         </div>
       )}
 
-      {/* Modals */}
       {showCourseModal && (
         <CourseSchoolModal
           courses={courses}
@@ -391,22 +462,6 @@ export function App() {
         />
       )}
 
-      {showRestoreModal && (
-        <RestoreSyncModal
-          progress={progress}
-          onRestoreSnapshot={(incoming, mode) => {
-            if (isDemoMode) setDemoProgress(null);
-            setRealProgress((curr) => {
-              const next = mode === 'merge' ? mergeProgressSnapshots(curr, incoming) : incoming;
-              const { saved, cookieChunks: chunks } = saveProgressToVault(next);
-              setCookieChunks(chunks);
-              return saved;
-            });
-          }}
-          onClose={() => setShowRestoreModal(false)}
-        />
-      )}
-
       {showCountdownModal && (
         <CountdownCalendarModal
           school={selectedSchool}
@@ -422,11 +477,13 @@ export function App() {
             <img
               src={`${import.meta.env.BASE_URL || './'}milo/milo_art_happy.png`}
               alt="MiloMath"
-              className="h-9 w-9 rounded-xl border border-blue-400/50 object-cover"
+              className="h-9 w-9 rounded-xl border border-[#38BDF8]/50 object-cover"
             />
             <div>
               <div className="text-base font-extrabold tracking-tight">MiloMath</div>
-              <div className="text-[11px] font-bold text-blue-400">Studio Edition</div>
+              <div className="text-[11px] font-bold text-[#38BDF8]">
+                {progress.displayName || 'Studio'}
+              </div>
             </div>
           </div>
 
@@ -443,7 +500,7 @@ export function App() {
                   }}
                   className={`flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-extrabold transition ${
                     active
-                      ? 'bg-blue-600/20 text-blue-300 border border-blue-500/40'
+                      ? 'border border-[#2563EB]/40 bg-[#2563EB]/20 text-[#93C5FD]'
                       : 'text-[var(--milo-text-secondary)] hover:bg-[var(--milo-surface-elevated)]'
                   }`}
                 >
@@ -454,22 +511,19 @@ export function App() {
             })}
           </nav>
 
-          <button
-            type="button"
-            onClick={() => setShowRestoreModal(true)}
-            className="mt-auto flex items-center justify-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2.5 text-xs font-extrabold text-emerald-300 hover:bg-emerald-500/25"
-          >
-            <KeyRound className="h-4 w-4" />
-            Save / Restore Code
-          </button>
+          <div className="mt-auto rounded-2xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-2.5 text-xs font-bold">
+            <div className="flex items-center gap-1.5 text-[#34D399]">
+              <Cloud className="h-3.5 w-3.5" />
+              {authToken ? `@${progress.accountUsername || 'synced'}` : 'Guest Demo'}
+            </div>
+          </div>
         </aside>
 
         {/* Main Column */}
-        <div className="flex-1 min-w-0 pb-24 md:pb-10">
-          {/* Sticky Top Stat Bar */}
+        <div className="min-w-0 flex-1 pb-24 md:pb-10">
           <header className="sticky top-0 z-30 border-b border-[var(--milo-border)] bg-[var(--milo-surface)]/95 backdrop-blur-md">
             <div className="flex items-center justify-between gap-2 overflow-x-auto px-4 py-2.5">
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setShowStreakModal(true)}
@@ -504,11 +558,11 @@ export function App() {
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setShowCourseModal(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-blue-500/50 bg-blue-500/15 px-3 py-1 text-xs font-extrabold text-blue-300 hover:bg-blue-500/25"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#2563EB]/50 bg-[#2563EB]/15 px-3 py-1 text-xs font-extrabold text-[#93C5FD] hover:bg-[#2563EB]/25"
                 >
                   <School className="h-3.5 w-3.5" />
                   {activeCourse?.shortTitle || 'Course'} • {selectedSchool?.shortCode || 'School'}
@@ -517,26 +571,15 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setShowCountdownModal(true)}
-                  className="font-mono-math inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-3 py-1 text-xs font-extrabold text-amber-300"
+                  className="font-mono-math inline-flex items-center gap-1.5 rounded-full border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-3 py-1 text-xs font-extrabold text-[#FCD34D]"
                 >
                   <Clock className="h-3.5 w-3.5" />
                   {countdownShort}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowRestoreModal(true)}
-                  title="Cross-device Restore Code"
-                  className="inline-flex items-center gap-1 rounded-full border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-xs font-extrabold text-emerald-300 md:hidden"
-                >
-                  <KeyRound className="h-3.5 w-3.5" />
-                  Sync
                 </button>
               </div>
             </div>
           </header>
 
-          {/* Content Container */}
           <main className="mx-auto max-w-4xl p-4 sm:p-6">
             {activeSession ? (
               <LessonPlayer
@@ -575,6 +618,7 @@ export function App() {
                           badgeText: 'PLACEMENT',
                           questions: qs,
                           isGradedTest: true,
+                          isPlacement: true,
                         });
                       }
                     }}
@@ -640,6 +684,7 @@ export function App() {
                           badgeText: 'PLACEMENT',
                           questions: qs,
                           isGradedTest: true,
+                          isPlacement: true,
                         });
                       }
                     }}
@@ -691,7 +736,7 @@ export function App() {
                   />
                 )}
 
-                {tab === 'leagues' && <LeaguesPage progress={progress} />}
+                {tab === 'leagues' && <LeaguesPage progress={progress} authToken={authToken} />}
 
                 {tab === 'settings' && (
                   <SettingsPage
@@ -699,13 +744,26 @@ export function App() {
                     course={activeCourse}
                     school={selectedSchool}
                     pace={pace}
-                    cookieChunks={cookieChunks}
                     isDemoMode={isDemoMode}
+                    isSignedIn={Boolean(authToken)}
                     onSetDemoMode={(enabled) =>
                       setDemoProgress(enabled ? createDefaultProgressSnapshot() : null)
                     }
+                    onSignOut={() => {
+                      clearStoredAuthToken();
+                      setAuthToken(null);
+                      setDemoProgress(null);
+                      setShowAuthScreen(true);
+                    }}
+                    onUpdateProfile={(displayName, gradeLevelLabel, dailyGoalMinutes) =>
+                      mutateProgress((p) => ({
+                        ...p,
+                        displayName,
+                        gradeLevelLabel,
+                        dailyGoalMinutes,
+                      }))
+                    }
                     onOpenCourseSchoolPicker={() => setShowCourseModal(true)}
-                    onOpenRestoreModal={() => setShowRestoreModal(true)}
                     onToggleAutoBreak={(enabled) =>
                       mutateProgress((p) => ({ ...p, autoSchoolBreakTravelEnabled: enabled }))
                     }
@@ -732,6 +790,7 @@ export function App() {
                           badgeText: 'PLACEMENT',
                           questions: qs,
                           isGradedTest: true,
+                          isPlacement: true,
                         });
                       }
                     }}
@@ -754,7 +813,7 @@ export function App() {
                 type="button"
                 onClick={() => setTab(id)}
                 className={`flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] font-extrabold ${
-                  active ? 'text-blue-400' : 'text-[var(--milo-text-muted)]'
+                  active ? 'text-[#38BDF8]' : 'text-[var(--milo-text-muted)]'
                 }`}
               >
                 <Icon className="h-4 w-4" />

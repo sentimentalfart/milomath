@@ -1,19 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import {
-  Check,
-  Clock,
-  Copy,
-  Download,
-  ExternalLink,
-  KeyRound,
-  Luggage,
-  School,
-  Shield,
-  Snowflake,
-  Upload,
-  X,
-} from 'lucide-react';
-import { generateRestoreCode, parseRestoreCode, type RestoreParseResult } from '../engine/storage';
+import { useEffect, useState } from 'react';
+import { Clock, ExternalLink, Luggage, School, Shield, Snowflake, X } from 'lucide-react';
 import type {
   CourseSpec,
   GradeBand,
@@ -50,7 +36,7 @@ export function CourseSchoolModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="max-h-[88vh] w-full max-w-2xl overflow-hidden rounded-3xl border border-[var(--milo-border)] bg-[var(--milo-surface)] shadow-2xl flex flex-col">
+      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-[var(--milo-border)] bg-[var(--milo-surface)] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[var(--milo-border)] px-5 py-4">
           <div className="flex items-center gap-2.5">
             <School className="h-5 w-5 text-blue-400" />
@@ -75,7 +61,7 @@ export function CourseSchoolModal({
                 : 'bg-[var(--milo-surface-elevated)] text-[var(--milo-text-secondary)]'
             }`}
           >
-            17 Math Courses (K → Pure Math)
+            {courses.length} Math Courses (K → Pure Math)
           </button>
           <button
             type="button"
@@ -90,7 +76,7 @@ export function CourseSchoolModal({
           </button>
         </div>
 
-        <div className="overflow-y-auto p-5 space-y-5">
+        <div className="space-y-5 overflow-y-auto p-5">
           {tab === 'courses' ? (
             GRADE_BANDS.map(({ band, label }) => {
               const items = courses.filter((c) => c.band === band);
@@ -213,7 +199,7 @@ export function StreakVaultModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-[var(--milo-border)] bg-[var(--milo-surface)] p-5 shadow-2xl space-y-4">
+      <div className="max-h-[88vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-3xl border border-[var(--milo-border)] bg-[var(--milo-surface)] p-5 shadow-2xl">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Shield className="h-5 w-5 text-cyan-400" />
@@ -262,7 +248,7 @@ export function StreakVaultModal({
                   : 'Need 100 Gems and fewer than 2 equipped freezes.'
               );
             }}
-            className="mt-3 w-full rounded-xl bg-cyan-600 px-4 py-2.5 text-xs font-extrabold text-white disabled:opacity-40 hover:bg-cyan-500"
+            className="mt-3 w-full rounded-xl bg-cyan-600 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-cyan-500 disabled:opacity-40"
           >
             {progress.streakFreezes >= 2
               ? 'Max 2/2 Freezes Equipped'
@@ -272,7 +258,7 @@ export function StreakVaultModal({
           </button>
         </div>
 
-        <div className="rounded-2xl border border-purple-500/40 bg-purple-500/10 p-4 space-y-3">
+        <div className="space-y-3 rounded-2xl border border-purple-500/40 bg-purple-500/10 p-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm font-extrabold text-purple-300">
               <Luggage className="h-4 w-4" />
@@ -320,216 +306,6 @@ export function StreakVaultModal({
   );
 }
 
-export function RestoreSyncModal({
-  progress,
-  onRestoreSnapshot,
-  onClose,
-}: {
-  progress: UserProgressSnapshot;
-  onRestoreSnapshot: (incoming: UserProgressSnapshot, mode: 'merge' | 'replace') => void;
-  onClose: () => void;
-}) {
-  const [restoreInput, setRestoreInput] = useState('');
-  const [copied, setCopied] = useState(false);
-  const [parsed, setParsed] = useState<RestoreParseResult | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement | null>(null);
-
-  const myCode = generateRestoreCode(progress);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(myCode);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    } catch {
-      setCopied(false);
-    }
-  };
-
-  const handleCheckCode = (val: string) => {
-    setRestoreInput(val);
-    if (!val.trim()) {
-      setParsed(null);
-      setErrorMsg(null);
-      return;
-    }
-    const res = parseRestoreCode(val);
-    if (res.ok) {
-      setParsed(res);
-      setErrorMsg(null);
-    } else {
-      setParsed(null);
-      setErrorMsg(res.error);
-    }
-  };
-
-  const handleDownloadJson = () => {
-    const blob = new Blob([JSON.stringify(progress, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `milomath-backup-${progress.activeCourseId}.milo.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleUploadJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const json = JSON.parse(text) as UserProgressSnapshot;
-      if (typeof json.totalXp === 'number') {
-        onRestoreSnapshot(json, 'merge');
-        onClose();
-      } else {
-        setErrorMsg('Backup file does not look like valid MiloMath data.');
-      }
-    } catch {
-      setErrorMsg('Could not read backup file.');
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-[var(--milo-border)] bg-[var(--milo-surface)] p-5 shadow-2xl space-y-5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <KeyRound className="h-5 w-5 text-emerald-400" />
-            <h2 className="text-lg font-extrabold">Save &amp; Restore Across Devices</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full p-1.5 text-[var(--milo-text-muted)] hover:bg-[var(--milo-surface-elevated)]"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/10 p-4 space-y-2.5">
-          <div className="text-xs font-extrabold tracking-wider text-emerald-300 uppercase">
-            1. Your Device Restore Code (Auto-Saved in Cookies)
-          </div>
-          <p className="text-xs text-[var(--milo-text-secondary)]">
-            Your progress saves automatically in browser cookies. Copy this code to move your
-            streak, XP, gems, and mastered lessons to another phone or computer:
-          </p>
-          <textarea
-            readOnly
-            rows={3}
-            value={myCode}
-            className="font-mono-math w-full rounded-xl border border-emerald-500/30 bg-slate-950/75 p-2.5 text-xs text-emerald-200 focus:outline-none"
-          />
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="milo-tactile-btn inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-[0_3px_0_#047857] hover:bg-emerald-500"
-            >
-              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copied ? 'Copied Code!' : 'Copy Restore Code'}
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadJson}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3.5 py-2 text-xs font-bold hover:border-blue-400"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Download .milo Backup
-            </button>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-blue-500/40 bg-blue-500/10 p-4 space-y-3">
-          <div className="text-xs font-extrabold tracking-wider text-blue-300 uppercase">
-            2. Type or Paste a Restore Code
-          </div>
-          <textarea
-            rows={3}
-            value={restoreInput}
-            onChange={(e) => handleCheckCode(e.target.value)}
-            placeholder="Paste MILO1-... code here"
-            className="font-mono-math w-full rounded-xl border border-[var(--milo-border)] bg-slate-950/75 p-2.5 text-xs text-slate-100 placeholder-slate-500 focus:border-blue-400 focus:outline-none"
-          />
-
-          {errorMsg && (
-            <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-300">
-              {errorMsg}
-            </div>
-          )}
-
-          {parsed && (
-            <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-3 space-y-2.5">
-              <div className="text-xs font-extrabold text-emerald-300">
-                Valid Code Found — Preview Before Applying:
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div>
-                  Course: <strong>{parsed.summary.activeCourseId}</strong>
-                </div>
-                <div>
-                  Streak: <strong>{parsed.summary.currentStreak} days</strong>
-                </div>
-                <div>
-                  Total XP: <strong>{parsed.summary.totalXp}</strong>
-                </div>
-                <div>
-                  Lessons Mastered: <strong>{parsed.summary.lessonsMastered}</strong>
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onRestoreSnapshot(parsed.snapshot, 'merge');
-                    onClose();
-                  }}
-                  className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-emerald-500"
-                >
-                  Merge (Keep Best Progress)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onRestoreSnapshot(parsed.snapshot, 'replace');
-                    onClose();
-                  }}
-                  className="rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-blue-500"
-                >
-                  Replace With This Code
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between border-t border-blue-500/20 pt-2">
-            <span className="text-xs text-[var(--milo-text-muted)]">
-              Or import a saved backup file:
-            </span>
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".json,.milo.json"
-              onChange={handleUploadJson}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-1.5 text-xs font-bold hover:border-blue-400"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              Import File
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function CountdownCalendarModal({
   school,
   examTargetMillis,
@@ -553,7 +329,7 @@ export function CountdownCalendarModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-[var(--milo-border)] bg-[var(--milo-surface)] p-5 shadow-2xl space-y-4">
+      <div className="max-h-[88vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-3xl border border-[var(--milo-border)] bg-[var(--milo-surface)] p-5 shadow-2xl">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Clock className="h-5 w-5 text-blue-400" />

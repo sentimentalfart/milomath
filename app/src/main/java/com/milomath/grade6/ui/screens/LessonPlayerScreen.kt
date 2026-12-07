@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.milomath.grade6.curriculum.DynamicQuestionMutator
 import com.milomath.grade6.engine.MiloViewModel
 import com.milomath.grade6.model.Domain
 import com.milomath.grade6.model.LessonSpec
@@ -306,6 +307,9 @@ private fun PlacementTestRunner(
         return
     }
 
+    val sessionQuestions = remember(questions) {
+        DynamicQuestionMutator.randomizeSessionQuestions(questions, preserveIds = true)
+    }
     var qIndex by remember { mutableIntStateOf(0) }
     val resultsByQuestionId = remember { mutableStateMapOf<String, Boolean>() }
     val startMillis = remember { System.currentTimeMillis() }
@@ -327,7 +331,7 @@ private fun PlacementTestRunner(
         return
     }
 
-    val currentQ = questions[qIndex.coerceIn(0, questions.lastIndex)]
+    val currentQ = sessionQuestions[qIndex.coerceIn(0, sessionQuestions.lastIndex)]
     val matchingPlacementLesson = remember(currentQ.lessonId, uiState.units) {
         uiState.units.flatMap { it.lessons }.firstOrNull { it.id == currentQ.lessonId }
     }
@@ -351,7 +355,7 @@ private fun PlacementTestRunner(
                     }
                     Surface(shape = CircleShape, color = palette.purpleSoft) {
                         Text(
-                            text = "PLACEMENT CHECK • ${qIndex + 1}/${questions.size}",
+                            text = "PLACEMENT CHECK • ${qIndex + 1}/${sessionQuestions.size}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = palette.purpleText,
@@ -362,7 +366,7 @@ private fun PlacementTestRunner(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 LessonSegmentedBar(
-                    totalSegments = questions.size,
+                    totalSegments = sessionQuestions.size,
                     completedSegments = qIndex,
                     activeSegmentIndex = qIndex
                 )
@@ -430,6 +434,28 @@ private fun PlacementTestRunner(
                         }
                     }
                 )
+                TactileButton(
+                    text = "I don't know — Skip Question",
+                    containerColor = palette.cardSurface,
+                    lipColor = palette.cardLip,
+                    borderColor = palette.cardBorder,
+                    contentColor = palette.textSecondary,
+                    cornerRadius = 14.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        resultsByQuestionId[currentQ.id] = false
+                        if (qIndex + 1 < sessionQuestions.size) {
+                            qIndex += 1
+                        } else {
+                            val elapsedMin = (((System.currentTimeMillis() - startMillis) / 60_000L).toInt())
+                                .coerceIn(8, 25)
+                            completedOutcome = viewModel.completePlacementTest(
+                                resultsByQuestionId = resultsByQuestionId.toMap(),
+                                minutesSpent = elapsedMin
+                            )
+                        }
+                    }
+                )
             } else {
                 val isCorrect = feedback == AnswerFeedback.CORRECT
                 TactileCard(
@@ -451,13 +477,13 @@ private fun PlacementTestRunner(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     TactileButton(
-                        text = if (qIndex + 1 < questions.size) "Next Question" else "Build My Custom Course",
+                        text = if (qIndex + 1 < sessionQuestions.size) "Next Question" else "Build My Custom Course",
                         containerColor = if (isCorrect) palette.emerald else palette.cobalt,
                         lipColor = if (isCorrect) palette.emeraldLip else palette.cobaltLip,
                         cornerRadius = 13.dp,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
-                            if (qIndex + 1 < questions.size) {
+                            if (qIndex + 1 < sessionQuestions.size) {
                                 qIndex += 1
                             } else {
                                 val elapsedMin = (((System.currentTimeMillis() - startMillis) / 60_000L).toInt())
@@ -661,8 +687,8 @@ private fun LessonQueueRunner(
 
     val questionQueue = remember(lessonIndex) {
         mutableStateListOf<QueuedQuestionItem>().apply {
-            add(QueuedQuestionItem(activeLesson.guidedQuestion, isGuided = true))
-            activeLesson.practiceQuestions.forEach { pq ->
+            add(QueuedQuestionItem(DynamicQuestionMutator.randomizeSessionQuestions(listOf(activeLesson.guidedQuestion)).first(), isGuided = true))
+            DynamicQuestionMutator.randomizeSessionQuestions(activeLesson.practiceQuestions).forEach { pq ->
                 add(QueuedQuestionItem(pq, isGuided = false))
             }
         }
@@ -802,7 +828,9 @@ private fun LessonQueueRunner(
     val isGuidedNow = stage == LessonStage.PRACTICE && (currentItem?.isGuided == true)
     val isMasterNow = stage == LessonStage.PRACTICE && (currentItem?.isGuided == false)
 
-    val pretestQuestions = activeLesson.pretestQuestions
+    val pretestQuestions = remember(lessonIndex) {
+        DynamicQuestionMutator.randomizeSessionQuestions(activeLesson.pretestQuestions)
+    }
     val totalSegments = when (stage) {
         LessonStage.PRETEST_QUESTIONS, LessonStage.PRETEST_CHECKPOINT -> pretestQuestions.size.coerceAtLeast(3)
         LessonStage.WATCH_EXAMPLE -> activeLesson.watchExampleSteps.size.coerceAtLeast(3)
@@ -944,7 +972,7 @@ private fun LessonQueueRunner(
                         mood = MiloMood.HYPED,
                         size = 54.dp,
                         speechTitle = "3-QUESTION PRETEST (${pretestCursor + 1}/${pretestQuestions.size})",
-                        speechBubble = "Get 3/3 on “${activeLesson.title}” to skip straight ahead with 3★ & +25 Gems!"
+                        speechBubble = "Get 2/3 or 3/3 (at most 1 wrong) on “${activeLesson.title}” to unlock skipping straight ahead!"
                     )
 
                     val pretestAllowCalc = pQuestion.allowCalculator && activeLesson.allowCalculator
@@ -1895,6 +1923,9 @@ private fun AssessmentRunner(
         return
     }
 
+    val sessionQuestions = remember(questions) {
+        DynamicQuestionMutator.randomizeSessionQuestions(questions)
+    }
     var qIndex by remember { mutableIntStateOf(0) }
     var combo by remember { mutableIntStateOf(0) }
     var maxCombo by remember { mutableIntStateOf(0) }
@@ -1917,7 +1948,7 @@ private fun AssessmentRunner(
     var isCompleted by remember { mutableStateOf(false) }
     var showMeHowQuestion by remember { mutableStateOf<MathQuestion?>(null) }
 
-    val currentQuestion = questions[qIndex.coerceIn(0, questions.lastIndex)]
+    val currentQuestion = sessionQuestions[qIndex.coerceIn(0, sessionQuestions.lastIndex)]
     val matchingLesson = remember(currentQuestion.lessonId, uiState.units) {
         uiState.units.flatMap { it.lessons }.firstOrNull { it.id == currentQuestion.lessonId }
     }
@@ -2109,7 +2140,7 @@ private fun AssessmentRunner(
                         color = palette.cobaltSoft
                     ) {
                         Text(
-                            text = "$badgeText • Q ${qIndex + 1}/${questions.size}",
+                            text = "$badgeText • Q ${qIndex + 1}/${sessionQuestions.size}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = palette.cobaltText,
@@ -2127,7 +2158,7 @@ private fun AssessmentRunner(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 LessonSegmentedBar(
-                    totalSegments = questions.size,
+                    totalSegments = sessionQuestions.size,
                     completedSegments = qIndex,
                     activeSegmentIndex = qIndex
                 )
@@ -2270,7 +2301,7 @@ private fun AssessmentRunner(
                     CorrectFeedbackBanner(
                         combo = combo,
                         onContinue = {
-                            if (qIndex + 1 < questions.size) {
+                            if (qIndex + 1 < sessionQuestions.size) {
                                 qIndex += 1
                             } else {
                                 submitAssessmentCompletion()
@@ -2294,7 +2325,7 @@ private fun AssessmentRunner(
                             }
                         } else null,
                         onContinue = {
-                            if (qIndex + 1 < questions.size) {
+                            if (qIndex + 1 < sessionQuestions.size) {
                                 qIndex += 1
                             } else {
                                 submitAssessmentCompletion()
@@ -2480,12 +2511,14 @@ private fun PretestCheckpointCard(
     modifier: Modifier = Modifier
 ) {
     val palette = MiloTheme.colors
-    val allCorrect = correctCount >= totalCount
-    val twoCorrect = !allCorrect && correctCount >= 2
+    val wrongCount = (totalCount - correctCount).coerceAtLeast(0)
+    val canSkip = wrongCount <= 1
+    val perfectScore = correctCount >= totalCount
+    val oneWrongSkip = canSkip && !perfectScore
 
     val mood = when {
-        allCorrect -> MiloMood.CELEBRATING
-        twoCorrect -> MiloMood.HYPED
+        perfectScore -> MiloMood.CELEBRATING
+        canSkip -> MiloMood.HYPED
         else -> MiloMood.TEACHING
     }
 
@@ -2502,8 +2535,8 @@ private fun PretestCheckpointCard(
         Surface(
             shape = CircleShape,
             color = when {
-                allCorrect -> palette.emeraldSoft
-                twoCorrect -> palette.cobaltSoft
+                perfectScore -> palette.emeraldSoft
+                canSkip -> palette.cobaltSoft
                 else -> palette.amberSoft
             }
         ) {
@@ -2512,8 +2545,8 @@ private fun PretestCheckpointCard(
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.ExtraBold,
                 color = when {
-                    allCorrect -> palette.emeraldText
-                    twoCorrect -> palette.cobaltText
+                    perfectScore -> palette.emeraldText
+                    canSkip -> palette.cobaltText
                     else -> palette.amberText
                 },
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
@@ -2522,9 +2555,9 @@ private fun PretestCheckpointCard(
 
         Text(
             text = when {
-                allCorrect -> "You Already Know This Topic!"
-                twoCorrect -> "Nice! Fast-Tracking Lesson"
-                else -> "No Sweat — Milo Will Show You Step by Step!"
+                perfectScore -> "You Already Know This Topic!"
+                oneWrongSkip -> "Nice! You Passed the Skip Check!"
+                else -> "More Than 1 Missed — Let's Learn It Together!"
             },
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.ExtraBold,
@@ -2534,9 +2567,9 @@ private fun PretestCheckpointCard(
 
         Text(
             text = when {
-                allCorrect -> "You went $correctCount/$totalCount on “$lessonTitle”! Skip ahead right now with 3★ & +25 Gems, or watch the full lesson anyway."
-                twoCorrect -> "You already know most of “$lessonTitle”! We'll watch one worked example + a quick 3-question mastery check."
-                else -> "Milo will solve a complete example for you first, then guide you with interactive visuals!"
+                perfectScore -> "You went $correctCount/$totalCount on “$lessonTitle”! Skip ahead right now with 3★ & +25 Gems, or watch the full lesson anyway."
+                oneWrongSkip -> "You only missed 1 on “$lessonTitle” ($correctCount/$totalCount)! You can skip ahead now, take a fast-track check, or do the full walkthrough."
+                else -> "You got $wrongCount wrong on “$lessonTitle”, so skipping is locked. Milo will walk you through step by step!"
             },
             style = MaterialTheme.typography.bodyMedium,
             color = palette.textSecondary,
@@ -2546,7 +2579,7 @@ private fun PretestCheckpointCard(
         Spacer(modifier = Modifier.height(6.dp))
 
         when {
-            allCorrect -> {
+            perfectScore -> {
                 TactileButton(
                     text = "Skip & Master Lesson (3★ + 25 Gems)",
                     onClick = onSkipAndMaster,
@@ -2564,7 +2597,14 @@ private fun PretestCheckpointCard(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            twoCorrect -> {
+            oneWrongSkip -> {
+                TactileButton(
+                    text = "Skip & Master Lesson (3★ + 25 Gems)",
+                    onClick = onSkipAndMaster,
+                    containerColor = palette.emerald,
+                    lipColor = palette.emeraldLip,
+                    modifier = Modifier.fillMaxWidth()
+                )
                 TactileButton(
                     text = "Start Fast-Track Lesson",
                     onClick = onStartFastTrack,

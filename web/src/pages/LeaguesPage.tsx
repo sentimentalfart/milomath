@@ -1,15 +1,47 @@
-import { Medal, Trophy } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Cloud, Medal, Trophy } from 'lucide-react';
+import { fetchCloudLeaderboard } from '../engine/apiClient';
 import { buildWeeklyLeaderboard, evaluateBadges } from '../engine/socialAndBadges';
-import type { UserProgressSnapshot } from '../types/models';
+import type { BotRival, UserProgressSnapshot } from '../types/models';
 
-export function LeaguesPage({ progress }: { progress: UserProgressSnapshot }) {
-  const { tierName, entries } = buildWeeklyLeaderboard(progress);
+export function LeaguesPage({
+  progress,
+  authToken,
+}: {
+  progress: UserProgressSnapshot;
+  authToken: string | null;
+}) {
+  const { tierName, entries: botEntries } = buildWeeklyLeaderboard(progress);
   const badges = evaluateBadges(progress);
+
+  const [cloudEntries, setCloudEntries] = useState<BotRival[] | null>(null);
+
+  useEffect(() => {
+    if (!authToken) return;
+    let cancelled = false;
+    fetchCloudLeaderboard(authToken)
+      .then((list) => {
+        if (!cancelled) setCloudEntries(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authToken, progress.weeklyXp]);
+
+  const effectiveEntries: BotRival[] = (() => {
+    if (!cloudEntries || cloudEntries.length === 0) return botEntries;
+    if (cloudEntries.length >= 5) return cloudEntries;
+    const fillerBots = botEntries.filter((b) => !b.isUser).slice(0, 5 - cloudEntries.length);
+    return [...cloudEntries, ...fillerBots].sort((a, b) => b.weeklyXp - a.weeklyXp);
+  })();
+
+  const isLiveCloud = Boolean(cloudEntries && cloudEntries.length > 0);
 
   return (
     <div className="space-y-6">
-      <div className="milo-card rounded-3xl p-5 space-y-4">
-        <div className="flex items-center justify-between">
+      <div className="milo-card space-y-4 rounded-3xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Trophy className="h-5 w-5 text-amber-400" />
             <div>
@@ -17,18 +49,30 @@ export function LeaguesPage({ progress }: { progress: UserProgressSnapshot }) {
               <h2 className="text-lg font-extrabold">Weekly Practice League</h2>
             </div>
           </div>
-          <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 text-xs font-extrabold text-emerald-300">
-            Zero Social Risk • Offline Bots
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-extrabold ${
+              isLiveCloud
+                ? 'border-blue-500/40 bg-blue-500/15 text-blue-300'
+                : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+            }`}
+          >
+            {isLiveCloud ? (
+              <>
+                <Cloud className="h-3.5 w-3.5" /> Live Server League
+              </>
+            ) : (
+              'Practice League'
+            )}
           </span>
         </div>
 
         <div className="space-y-2">
-          {entries.map((row, idx) => (
+          {effectiveEntries.map((row, idx) => (
             <div
               key={row.id}
-              className={`flex items-center justify-between rounded-2xl border px-4 py-3 ${
+              className={`flex items-center justify-between rounded-2xl border-2 px-4 py-3 ${
                 row.isUser
-                  ? 'border-blue-500 bg-blue-500/15'
+                  ? 'border-[#2563EB] bg-[#2563EB]/15'
                   : 'border-[var(--milo-border)] bg-[var(--milo-surface-elevated)]'
               }`}
             >
@@ -46,7 +90,7 @@ export function LeaguesPage({ progress }: { progress: UserProgressSnapshot }) {
                   <div className="text-xs text-[var(--milo-text-muted)]">{row.personality}</div>
                 </div>
               </div>
-              <div className="font-mono-math text-sm font-extrabold text-amber-300">
+              <div className="font-mono-math text-sm font-extrabold text-amber-400">
                 {row.weeklyXp} XP
               </div>
             </div>
@@ -54,7 +98,7 @@ export function LeaguesPage({ progress }: { progress: UserProgressSnapshot }) {
         </div>
       </div>
 
-      <div className="milo-card rounded-3xl p-5 space-y-3">
+      <div className="milo-card space-y-3 rounded-3xl p-5">
         <div className="flex items-center gap-2 text-xs font-extrabold text-purple-300 uppercase">
           <Medal className="h-4 w-4" />
           Achievement Badges ({badges.filter((b) => b.unlocked).length}/{badges.length})

@@ -238,9 +238,9 @@ class CurriculumRepositoryTest {
     }
 
     @Test
-    fun allSeventeenCoursesUseDirectIxlLinksUniqueUnitIdsAndCalculatorRules() {
+    fun allNineteenCoursesUseDirectIxlLinksUniqueUnitIdsAndCalculatorRules() {
         val allCourses = CourseCatalog.allCourses
-        assertEquals(17, allCourses.size)
+        assertEquals(19, allCourses.size)
         val seenUnitIds = mutableSetOf<Int>()
 
         allCourses.forEach { course ->

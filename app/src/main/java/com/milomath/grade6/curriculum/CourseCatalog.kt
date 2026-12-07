@@ -66,9 +66,29 @@ object CourseCatalog {
             shortTitle = "Grade 6",
             subtitle = "Factors, Fractions, Ratios, Percents, Expressions, Equations & Stats",
             band = GradeBand.MIDDLE,
-            nextCourseId = "math_6_7",
+            nextCourseId = "grade_7",
             examLabel = "Grade 6 Milestones",
             ixlGradeSlug = "grade-6"
+        ),
+        CourseSpec(
+            id = "grade_7",
+            title = "Grade 7 Math (Standard Middle School)",
+            shortTitle = "Grade 7",
+            subtitle = "Signed Rational Ops, Proportions, 2-Step Equations, Scale & Probability",
+            band = GradeBand.MIDDLE,
+            nextCourseId = "grade_8",
+            examLabel = "Grade 7 Milestones",
+            ixlGradeSlug = "grade-7"
+        ),
+        CourseSpec(
+            id = "grade_8",
+            title = "Grade 8 Math (Standard Pre-Algebra)",
+            shortTitle = "Grade 8",
+            subtitle = "Exponents, Linear Slope & y = mx + b, Systems, Pythagorean & Functions",
+            band = GradeBand.MIDDLE,
+            nextCourseId = "enhanced_algebra",
+            examLabel = "Grade 8 Milestones",
+            ixlGradeSlug = "grade-8"
         ),
         CourseSpec(
             id = "math_6_7",

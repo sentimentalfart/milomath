@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -80,6 +81,8 @@ fun SettingsScreen(
     onSelectCourse: (String) -> Unit,
     onSelectSchool: (String, Boolean) -> Unit,
     onSetAutoSchoolBreakTravel: (Boolean) -> Unit,
+    onOpenAccountDialog: () -> Unit,
+    onSignOutAccount: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = MiloTheme.colors
@@ -186,6 +189,85 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
                             color = palette.textPrimary
+                        )
+                    }
+                }
+            }
+
+            // 0. CLOUD ACCOUNT & STUDENT PROFILE CARD (Syncs across Android & Web; zero wipe buttons)
+            item(key = "cloud_account_card") {
+                val signedInUser = progress.accountUsername
+                val profileName = progress.displayName.ifBlank { signedInUser ?: "Student" }
+                TactileCard(
+                    containerColor = if (signedInUser != null) palette.cobaltSoft else palette.cardSurface,
+                    borderColor = palette.cobalt,
+                    lipColor = palette.cobaltLip,
+                    cornerRadius = 20.dp
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = palette.cobaltText,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (signedInUser != null) {
+                                    "$profileName (@$signedInUser)"
+                                } else {
+                                    "$profileName • Cloud Sync Optional"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = palette.textPrimary
+                            )
+                            Text(
+                                text = "${progress.gradeLevelLabel} • ${uiState.selectedSchool.name} • ${progress.dailyGoalMinutes}m goal",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    if (signedInUser != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TactileButton(
+                                text = "Edit Profile",
+                                onClick = onOpenAccountDialog,
+                                containerColor = palette.cardSurface,
+                                lipColor = palette.cardLip,
+                                borderColor = palette.cobalt,
+                                contentColor = palette.cobaltText,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TactileButton(
+                                text = "Sign Out",
+                                onClick = {
+                                    onSignOutAccount()
+                                    feedbackBanner = "Signed out cleanly. Local progress stays saved on your phone."
+                                },
+                                containerColor = palette.cardSurface,
+                                lipColor = palette.cardLip,
+                                borderColor = palette.cardBorder,
+                                contentColor = palette.textSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        TactileButton(
+                            text = "Sign In or Create Cloud Account",
+                            onClick = onOpenAccountDialog,
+                            containerColor = palette.cobalt,
+                            lipColor = palette.cobaltLip,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }

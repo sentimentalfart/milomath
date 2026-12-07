@@ -317,7 +317,13 @@ data class UserProgressSnapshot(
     val activeCourseId: String = "math_7_8",
     val selectedSchoolId: String = "ecms",
     val autoSchoolBreakTravelEnabled: Boolean = true,
-    val activeStudyEpochDays: Set<Long> = emptySet()
+    val activeStudyEpochDays: Set<Long> = emptySet(),
+    val displayName: String = "Milo Scholar",
+    val gradeLevelLabel: String = "7th Grade",
+    val dailyGoalMinutes: Int = 10,
+    val hasCompletedOnboarding: Boolean = false,
+    val accountUsername: String? = null,
+    val authToken: String? = null
 )
 
 data class MiloUiState(
@@ -381,5 +387,8 @@ data class MiloUiState(
         ),
         calendarEvents = emptyList()
     ),
-    val allSchools: List<SchoolProfile> = emptyList()
+    val allSchools: List<SchoolProfile> = emptyList(),
+    val authBusy: Boolean = false,
+    val authError: String? = null,
+    val cloudLeaderboard: List<BotRival>? = null
 )

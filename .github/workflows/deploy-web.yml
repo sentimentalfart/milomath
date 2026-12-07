@@ -38,6 +38,8 @@ jobs:
 
       - name: Build production bundle
         working-directory: web
+        env:
+          VITE_API_URL: ${{ secrets.MILOMATH_API_URL }}
         run: npm run build
 
       - name: Upload artifact

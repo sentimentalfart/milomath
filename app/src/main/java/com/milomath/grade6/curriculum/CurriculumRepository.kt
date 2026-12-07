@@ -42,7 +42,7 @@ object CurriculumRepository {
                 "grade_6" -> allUnits
                 "kindergarten", "grade_1_2", "grade_3_4", "grade_5" ->
                     ElementaryCourses.unitsForCourse(course.id).map(::distributeUnitChoicePositions)
-                "math_6_7", "math_7_8", "enhanced_algebra" ->
+                "grade_7", "grade_8", "math_6_7", "math_7_8", "enhanced_algebra" ->
                     MiddleAcceleratedCourses.unitsForCourse(course.id).map(::distributeUnitChoicePositions)
                 "wheeler_geometry", "wheeler_adv_algebra", "wheeler_precalc", "wheeler_ap_calc", "ap_stats" ->
                     WheelerHighSchoolCourses.unitsForCourse(course.id).map(::distributeUnitChoicePositions)

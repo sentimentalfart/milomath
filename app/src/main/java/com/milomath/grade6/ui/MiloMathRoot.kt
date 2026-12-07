@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.milomath.grade6.engine.MiloViewModel
 import com.milomath.grade6.model.MiloMood
+import com.milomath.grade6.ui.components.AccountOnboardingDialog
 import com.milomath.grade6.ui.components.MiloMascot
 import com.milomath.grade6.ui.screens.HomePathScreen
 import com.milomath.grade6.ui.screens.LeaderboardScreen
@@ -85,6 +86,74 @@ fun MiloMathRoot(
 
     var selectedTab by rememberSaveable { mutableStateOf(BottomTab.PATH) }
     var activeSession by remember { mutableStateOf<PlayerSession?>(null) }
+    var showAccountDialog by rememberSaveable { mutableStateOf(false) }
+    var dismissedOnboarding by rememberSaveable { mutableStateOf(false) }
+    var pendingAuthClose by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.authBusy, uiState.authError, uiState.progress.accountUsername, pendingAuthClose) {
+        if (pendingAuthClose && !uiState.authBusy && uiState.authError == null && !uiState.progress.accountUsername.isNullOrBlank()) {
+            showAccountDialog = false
+            dismissedOnboarding = true
+            pendingAuthClose = false
+        } else if (pendingAuthClose && !uiState.authBusy && uiState.authError != null) {
+            pendingAuthClose = false
+        }
+    }
+
+    val shouldAutoShowOnboarding = uiState.isLoaded &&
+        !uiState.isDemoMode &&
+        !uiState.progress.hasCompletedOnboarding &&
+        uiState.progress.accountUsername.isNullOrBlank() &&
+        !dismissedOnboarding
+
+    if (showAccountDialog || shouldAutoShowOnboarding) {
+        AccountOnboardingDialog(
+            courses = uiState.allCourses,
+            schools = uiState.allSchools,
+            initialCourseId = uiState.progress.activeCourseId,
+            initialSchoolId = uiState.progress.selectedSchoolId,
+            authBusy = uiState.authBusy,
+            authError = uiState.authError,
+            onLogin = { username, password ->
+                pendingAuthClose = true
+                viewModel.loginAccount(username, password)
+            },
+            onRegister = { username, password, displayName, gradeLevel, schoolId, courseId, dailyGoalMinutes ->
+                pendingAuthClose = true
+                viewModel.registerAccount(
+                    username = username,
+                    password = password,
+                    displayName = displayName,
+                    gradeLevel = gradeLevel,
+                    schoolId = schoolId,
+                    courseId = courseId,
+                    dailyGoalMinutes = dailyGoalMinutes
+                )
+            },
+            onContinueOfflineProfile = { displayName, gradeLevel, schoolId, courseId, dailyGoalMinutes ->
+                viewModel.completeOfflineProfile(
+                    displayName = displayName,
+                    gradeLevel = gradeLevel,
+                    schoolId = schoolId,
+                    courseId = courseId,
+                    dailyGoalMinutes = dailyGoalMinutes
+                )
+                showAccountDialog = false
+                dismissedOnboarding = true
+            },
+            onEnterDemoMode = {
+                viewModel.setDemoMode(true)
+                showAccountDialog = false
+                dismissedOnboarding = true
+            },
+            onDismiss = {
+                viewModel.clearAuthError()
+                pendingAuthClose = false
+                showAccountDialog = false
+                dismissedOnboarding = true
+            }
+        )
+    }
 
     // Deep-link launch from 1x2 Milo Home Widget or Smart Daily Notification!
     LaunchedEffect(uiState.isLoaded, startDailyLessonImmediately) {
@@ -356,6 +425,13 @@ fun MiloMathRoot(
                                 },
                                 onSetAutoSchoolBreakTravel = { enabled ->
                                     viewModel.setAutoSchoolBreakTravel(enabled)
+                                },
+                                onOpenAccountDialog = {
+                                    viewModel.clearAuthError()
+                                    showAccountDialog = true
+                                },
+                                onSignOutAccount = {
+                                    viewModel.signOutAccount()
                                 }
                             )
                         }

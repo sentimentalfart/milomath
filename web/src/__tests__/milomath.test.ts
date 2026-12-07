@@ -1,86 +1,52 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkSingleAnswer } from '../engine/answerChecker';
+import { checkQuestionAnswer, checkSingleAnswer } from '../engine/answerChecker';
 import { evaluateExpression } from '../engine/calculator';
+import { generateFreshQuestions } from '../engine/dynamicQuestions';
 import { calculatePace, isWeekendEpochDay } from '../engine/pacing';
 import {
   createDefaultProgressSnapshot,
-  generateRestoreCode,
   loadProgressFromVault,
   mergeProgressSnapshots,
-  parseRestoreCode,
   saveProgressToVault,
 } from '../engine/storage';
-import type { CourseSpec, SchoolProfile, UnitSpec } from '../types/models';
+import type { CourseSpec, MathQuestion, SchoolProfile, UnitSpec } from '../types/models';
 
 const WEB_ROOT = path.resolve(import.meta.dirname, '../../');
 const DATA_DIR = path.join(WEB_ROOT, 'public/data');
 
-describe('MiloMath Cookie Vault & Cross-Device Restore Code', () => {
-  it('saves and loads large multi-course progress via chunked cookies and mirrors safely', () => {
+describe('MiloMath Offline Cache & Non-Destructive Merge', () => {
+  it('saves and restores progress snapshots safely without accidental wipes', () => {
     const snap = createDefaultProgressSnapshot();
-    const bigStars: Record<string, number> = {};
-    for (let i = 0; i < 85; i++) {
-      bigStars[`course_unit_lesson_${i}`] = (i % 3) + 1;
-    }
     snap.currentStreak = 14;
     snap.totalXp = 920;
     snap.gems = 340;
-    snap.completedLessonStars = bigStars;
+    snap.completedLessonStars = { m78_u1_l1: 3 };
     snap.testedOutUnits = [1, 2, 7801];
 
-    const { saved, cookieChunks } = saveProgressToVault(snap);
-    expect(cookieChunks).toBeGreaterThanOrEqual(1);
+    const saved = saveProgressToVault(snap);
     expect(saved.saveRevision).toBe(1);
 
-    // Clear localStorage temporarily to prove chunked cookie assembly works on its own
-    localStorage.clear();
-    const reloadedFromCookie = loadProgressFromVault();
-    expect(reloadedFromCookie.currentStreak).toBe(14);
-    expect(reloadedFromCookie.totalXp).toBe(920);
-    expect(reloadedFromCookie.gems).toBe(340);
-    expect(reloadedFromCookie.completedLessonStars['course_unit_lesson_42']).toBe(1);
-  });
+    const reloaded = loadProgressFromVault();
+    expect(reloaded.currentStreak).toBe(14);
+    expect(reloaded.totalXp).toBe(920);
+    expect(reloaded.completedLessonStars.m78_u1_l1).toBe(3);
 
-  it('round-trips Restore Codes, rejects corrupted codes, and merges cleanly', () => {
-    const base = createDefaultProgressSnapshot();
-    base.currentStreak = 9;
-    base.totalXp = 450;
-    base.activeCourseId = 'math_7_8';
-    base.completedLessonStars = { m78_u1_l1: 3 };
-
-    const code = generateRestoreCode(base);
-    expect(code.startsWith('MILO1-')).toBe(true);
-
-    // Whitespace tolerance (e.g. wrapped across lines on phone)
-    const parsed = parseRestoreCode(`  ${code.slice(0, 12)}\n${code.slice(12)}  `);
-    expect(parsed.ok).toBe(true);
-    if (parsed.ok) {
-      expect(parsed.snapshot.currentStreak).toBe(9);
-      expect(parsed.snapshot.totalXp).toBe(450);
-    }
-
-    // Tamper 1 character -> CRC mismatch rejection
-    const corrupted = `${code.slice(0, -1)}${code.endsWith('A') ? 'B' : 'A'}`;
-    const bad = parseRestoreCode(corrupted);
-    expect(bad.ok).toBe(false);
-
-    // Non-destructive merge keeps higher progress from both devices
-    const otherDevice = createDefaultProgressSnapshot();
-    otherDevice.currentStreak = 4;
-    otherDevice.totalXp = 600;
-    otherDevice.completedLessonStars = { m78_u1_l2: 2 };
-    const merged = mergeProgressSnapshots(base, otherDevice);
-    expect(merged.currentStreak).toBe(9);
-    expect(merged.totalXp).toBe(600);
+    const other = createDefaultProgressSnapshot();
+    other.currentStreak = 4;
+    other.totalXp = 1100;
+    other.completedLessonStars = { g7_u1_l1: 2 };
+    const merged = mergeProgressSnapshots(reloaded, other);
+    expect(merged.currentStreak).toBe(14);
+    expect(merged.totalXp).toBe(1100);
     expect(merged.completedLessonStars.m78_u1_l1).toBe(3);
-    expect(merged.completedLessonStars.m78_u1_l2).toBe(2);
+    expect(merged.completedLessonStars.g7_u1_l1).toBe(2);
   });
 });
 
-describe('Exported 17-Course Curriculum & School Profiles', () => {
-  it('validates all 17 exported courses, direct IXL URLs, and No-Calc flags', () => {
+describe('Exported 19-Course Curriculum (Including Standard Grade 7 & Grade 8)', () => {
+  it('validates all 19 exported courses, direct IXL URLs, and No-Calc flags', () => {
     const catalog = JSON.parse(
       fs.readFileSync(path.join(DATA_DIR, 'catalog.json'), 'utf-8')
     ) as CourseSpec[];
@@ -88,7 +54,9 @@ describe('Exported 17-Course Curriculum & School Profiles', () => {
       fs.readFileSync(path.join(DATA_DIR, 'schools.json'), 'utf-8')
     ) as SchoolProfile[];
 
-    expect(catalog.length).toBe(17);
+    expect(catalog.length).toBe(19);
+    expect(catalog.some((c) => c.id === 'grade_7')).toBe(true);
+    expect(catalog.some((c) => c.id === 'grade_8')).toBe(true);
     expect(schools.length).toBe(6);
 
     const seenUnitIds = new Set<number>();
@@ -116,13 +84,13 @@ describe('Exported 17-Course Curriculum & School Profiles', () => {
     expect(u1l1?.allowCalculator).toBe(false);
   });
 
-  it('triggers ECMS auto school-break Travel Mode and dynamic finish prediction', () => {
+  it('triggers ECMS auto school-break Travel Mode cleanly', () => {
     const schools = JSON.parse(
       fs.readFileSync(path.join(DATA_DIR, 'schools.json'), 'utf-8')
     ) as SchoolProfile[];
     const ecms = schools.find((s) => s.id === 'ecms')!;
     const units = JSON.parse(
-      fs.readFileSync(path.join(DATA_DIR, 'courses/math_7_8.json'), 'utf-8')
+      fs.readFileSync(path.join(DATA_DIR, 'courses/grade_7.json'), 'utf-8')
     ) as UnitSpec[];
 
     const dec24Epoch = Math.floor(Date.UTC(2026, 11, 24) / 86_400_000);
@@ -131,6 +99,39 @@ describe('Exported 17-Course Curriculum & School Profiles', () => {
     expect(paceBreak.isAutoSchoolBreakTravel).toBe(true);
     expect(paceBreak.isTripMode).toBe(true);
     expect(isWeekendEpochDay(dec24Epoch)).toBe(false);
+  });
+});
+
+describe('Dynamic Procedural Question Generator & Pretest Skip Rule', () => {
+  it('generates varied prompts/answers whose computed correct answers pass answerChecker', () => {
+    const template: MathQuestion = {
+      id: 'q_eq',
+      unitId: 703,
+      lessonId: 'g7_u3_l1',
+      standardCode: '7.PAR.3.1',
+      domain: 'PATTERNING_ALGEBRAIC',
+      prompt: 'Solve for x: 3x + 5 = 26',
+      kind: 'MULTIPLE_CHOICE',
+      choices: ['7', '9', '6', '10'],
+      correctAnswer: '7',
+      secondaryChoices: [],
+      hint1: 'Subtract first',
+      hint2: 'Divide second',
+      stepByStepExplanation: ['1', '2', '3', '4'],
+      visualType: 'BALANCE_SCALE',
+      visualConfig: {},
+      points: 1,
+      allowCalculator: true,
+    };
+
+    const prompts = new Set<string>();
+    for (let i = 0; i < 6; i++) {
+      const [mutated] = generateFreshQuestions([template]);
+      prompts.add(mutated.prompt);
+      expect(mutated.choices.includes(mutated.correctAnswer)).toBe(true);
+      expect(checkQuestionAnswer(mutated, mutated.correctAnswer)).toBe(true);
+    }
+    expect(prompts.size).toBeGreaterThan(1);
   });
 });
 

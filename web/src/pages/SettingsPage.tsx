@@ -1,16 +1,39 @@
-import { CheckCircle2, Cookie, FlaskConical, KeyRound, Moon, School, Sun } from 'lucide-react';
+import { useState } from 'react';
+import {
+  CheckCircle2,
+  Cloud,
+  FlaskConical,
+  LogOut,
+  Moon,
+  School,
+  Sun,
+  UserCheck,
+} from 'lucide-react';
 import type { CourseSpec, PaceSummary, SchoolProfile, UserProgressSnapshot } from '../types/models';
+
+const GRADE_CHOICES = [
+  'Kindergarten',
+  '1st–2nd Grade',
+  '3rd–4th Grade',
+  '5th Grade',
+  '6th Grade',
+  '7th Grade',
+  '8th Grade',
+  '9th–12th High School',
+  'College / Pure Math',
+];
 
 export function SettingsPage({
   progress,
   course,
   school,
   pace,
-  cookieChunks,
   isDemoMode,
+  isSignedIn,
   onSetDemoMode,
+  onSignOut,
+  onUpdateProfile,
   onOpenCourseSchoolPicker,
-  onOpenRestoreModal,
   onToggleAutoBreak,
   onSetThemePref,
   onUpdateExamDate,
@@ -20,49 +43,116 @@ export function SettingsPage({
   course: CourseSpec | undefined;
   school: SchoolProfile | undefined;
   pace: PaceSummary;
-  cookieChunks: number;
   isDemoMode: boolean;
+  isSignedIn: boolean;
   onSetDemoMode: (enabled: boolean) => void;
+  onSignOut: () => void;
+  onUpdateProfile: (displayName: string, gradeLevelLabel: string, dailyGoalMinutes: number) => void;
   onOpenCourseSchoolPicker: () => void;
-  onOpenRestoreModal: () => void;
   onToggleAutoBreak: (enabled: boolean) => void;
   onSetThemePref: (pref: boolean | null) => void;
   onUpdateExamDate: (isoDate: string) => void;
   onRetakePlacement: () => void;
 }) {
+  const [nameInput, setNameInput] = useState(progress.displayName || 'Milo Scholar');
+  const [gradeInput, setGradeInput] = useState(progress.gradeLevelLabel || '7th Grade');
+  const [goalInput, setGoalInput] = useState(progress.dailyGoalMinutes || 10);
+  const [savedFlag, setSavedFlag] = useState(false);
+
   const examDateValue = new Date(progress.examEpochDay * 86_400_000).toISOString().slice(0, 10);
 
   return (
     <div className="space-y-5">
-      {/* 1. Cookie Vault + Cross-Device Restore Code */}
-      <div className="milo-card rounded-3xl p-5 border-emerald-500/40 space-y-3">
+      {/* 1. Account & Cloud Sync Card */}
+      <div className="milo-card space-y-4 rounded-3xl border-[#10B981]/40 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-sm font-extrabold text-emerald-300">
-            <Cookie className="h-5 w-5" />
-            Cookie Vault Auto-Save Active ✓
+          <div className="flex items-center gap-2 text-sm font-extrabold text-[#34D399]">
+            <Cloud className="h-5 w-5" />
+            {isSignedIn ? 'Cloud Account Synced ✓' : 'Guest Session (Unsaved)'}
           </div>
-          <span className="font-mono-math rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-0.5 text-xs font-extrabold text-emerald-300">
-            Rev #{progress.saveRevision} • {cookieChunks} cookie{cookieChunks === 1 ? '' : 's'}
-          </span>
+          {progress.accountUsername && (
+            <span className="font-mono-math rounded-full border border-[#10B981]/40 bg-[#10B981]/15 px-3 py-0.5 text-xs font-extrabold text-[#34D399]">
+              @{progress.accountUsername} • Rev #{progress.saveRevision}
+            </span>
+          )}
         </div>
-        <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
-          All progress, stars, streaks, gems, and settings save automatically into chunked browser
-          cookies (plus a local mirror) with zero accidental delete buttons. Moving to a new browser
-          or device? Use a quick Restore Code:
-        </p>
-        <button
-          type="button"
-          onClick={onOpenRestoreModal}
-          className="milo-tactile-btn inline-flex items-center gap-2 rounded-2xl bg-emerald-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-[0_3px_0_#047857] hover:bg-emerald-500"
-        >
-          <KeyRound className="h-4 w-4" />
-          Open Cross-Device Restore Code &amp; Sync
-        </button>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold text-[var(--milo-text-muted)]">
+              Display Name
+            </label>
+            <input
+              type="text"
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              className="w-full rounded-xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-2 text-xs font-bold"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold text-[var(--milo-text-muted)]">
+              Grade Level
+            </label>
+            <select
+              value={gradeInput}
+              onChange={(e) => setGradeInput(e.target.value)}
+              className="w-full rounded-xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-2 text-xs font-bold"
+            >
+              {GRADE_CHOICES.map((g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold text-[var(--milo-text-muted)]">
+              Daily Goal (min)
+            </label>
+            <select
+              value={goalInput}
+              onChange={(e) => setGoalInput(Number(e.target.value))}
+              className="w-full rounded-xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-2 text-xs font-bold"
+            >
+              {[5, 10, 15, 20, 30].map((m) => (
+                <option key={m} value={m}>
+                  {m} minutes
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              onUpdateProfile(nameInput.trim() || 'Milo Scholar', gradeInput, goalInput);
+              setSavedFlag(true);
+              setTimeout(() => setSavedFlag(false), 2000);
+            }}
+            className="milo-tactile-btn inline-flex items-center gap-1.5 rounded-xl border-b-4 border-[#059669] bg-[#10B981] px-4 py-2 text-xs font-extrabold text-white"
+          >
+            <UserCheck className="h-3.5 w-3.5" />
+            {savedFlag ? 'Profile Saved!' : 'Save Profile'}
+          </button>
+
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-4 py-2 text-xs font-bold text-[var(--milo-text-secondary)] hover:border-amber-400"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            {isSignedIn ? 'Sign Out / Switch Account' : 'Open Sign In Screen'}
+          </button>
+        </div>
       </div>
 
       {/* 2. Demo Mode */}
       <div
-        className={`milo-card rounded-3xl p-5 space-y-2 ${
+        className={`milo-card space-y-2 rounded-3xl p-5 ${
           isDemoMode ? 'border-amber-400 bg-amber-500/10' : 'border-purple-500/40'
         }`}
       >
@@ -72,7 +162,7 @@ export function SettingsPage({
             <div>
               <div className="text-sm font-extrabold">Demo Mode</div>
               <div className="text-xs text-[var(--milo-text-muted)]">
-                Let friends test the app with zero saves to your real cookies
+                Let friends try MiloMath with zero cloud or local saves
               </div>
             </div>
           </div>
@@ -80,14 +170,14 @@ export function SettingsPage({
             type="checkbox"
             checked={isDemoMode}
             onChange={(e) => onSetDemoMode(e.target.checked)}
-            className="h-5 w-5 accent-amber-500 cursor-pointer"
+            className="h-5 w-5 cursor-pointer accent-amber-500"
           />
         </div>
       </div>
 
       {/* 3. Course & Local School */}
-      <div className="milo-card rounded-3xl p-5 border-blue-500/40 space-y-3">
-        <div className="flex items-center gap-2 text-xs font-extrabold text-blue-400 uppercase">
+      <div className="milo-card space-y-3 rounded-3xl border-[#2563EB]/40 p-5">
+        <div className="flex items-center gap-2 text-xs font-extrabold text-[#60A5FA] uppercase">
           <School className="h-4 w-4" />
           Math Course &amp; Local School
         </div>
@@ -95,16 +185,16 @@ export function SettingsPage({
         <div className="text-xs text-[var(--milo-text-secondary)]">
           {school?.name} • {school?.district}
         </div>
-        <div className="text-xs font-bold text-blue-300">
+        <div className="text-xs font-bold text-[#93C5FD]">
           Velocity: {pace.lessonsPerDayVelocity.toFixed(1)} lessons/day • Est.{' '}
           {pace.predictedDaysToFinish} days remaining
         </div>
         <button
           type="button"
           onClick={onOpenCourseSchoolPicker}
-          className="milo-tactile-btn w-full rounded-2xl bg-blue-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-[0_3px_0_#1d4ed8] hover:bg-blue-500"
+          className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#1D4ED8] bg-[#2563EB] px-4 py-2.5 text-xs font-extrabold text-white"
         >
-          Switch Math Course (17 Courses) or Local School
+          Switch Math Course (19 Courses) or Local School
         </button>
 
         <label className="flex cursor-pointer items-center justify-between gap-3 border-t border-[var(--milo-border)] pt-3">
@@ -125,9 +215,9 @@ export function SettingsPage({
       </div>
 
       {/* 4. Theme & Exam Target */}
-      <div className="milo-card rounded-3xl p-5 space-y-4">
+      <div className="milo-card space-y-4 rounded-3xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-extrabold uppercase text-[var(--milo-text-muted)]">
+          <div className="flex items-center gap-2 text-xs font-extrabold text-[var(--milo-text-muted)] uppercase">
             {progress.darkThemePref === false ? (
               <Sun className="h-4 w-4 text-amber-400" />
             ) : (
@@ -147,7 +237,7 @@ export function SettingsPage({
                 onClick={() => onSetThemePref(opt.val)}
                 className={`rounded-xl border px-3 py-1.5 text-xs font-bold ${
                   progress.darkThemePref === opt.val
-                    ? 'border-blue-500 bg-blue-600 text-white'
+                    ? 'border-[#2563EB] bg-[#2563EB] text-white'
                     : 'border-[var(--milo-border)] bg-[var(--milo-surface-elevated)]'
                 }`}
               >

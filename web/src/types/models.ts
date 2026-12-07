@@ -181,6 +181,16 @@ export interface BadgeSpec {
   unlocked: boolean;
 }
 
+export interface UserAccount {
+  id: number;
+  username: string;
+  displayName: string;
+  gradeLevel: string;
+  schoolId: string;
+  activeCourseId: string;
+  dailyGoalMinutes: number;
+}
+
 export interface UserProgressSnapshot {
   totalXp: number;
   weeklyXp: number;
@@ -215,4 +225,9 @@ export interface UserProgressSnapshot {
   savedDrawings: SavedDrawing[];
   saveRevision: number;
   lastSavedEpochMillis: number;
+  displayName?: string;
+  gradeLevelLabel?: string;
+  dailyGoalMinutes?: number;
+  hasCompletedOnboarding?: boolean;
+  accountUsername?: string | null;
 }

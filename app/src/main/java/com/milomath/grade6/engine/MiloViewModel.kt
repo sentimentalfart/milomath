@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.milomath.grade6.curriculum.CourseCatalog
 import com.milomath.grade6.curriculum.CurriculumRepository
+import com.milomath.grade6.model.BotRival
 import com.milomath.grade6.model.LessonSpec
 import com.milomath.grade6.model.MathQuestion
 import com.milomath.grade6.model.MiloUiState
@@ -99,6 +100,10 @@ class MiloViewModel(application: Application) : AndroidViewModel(application) {
 
     private val progressStore = ProgressStore(application)
     private val sandbox = DemoModeSandbox()
+    private val _authBusy = MutableStateFlow(false)
+    private val _authError = MutableStateFlow<String?>(null)
+    private val _cloudLeaderboard = MutableStateFlow<List<BotRival>>(emptyList())
+    private var hasBootstrappedCloud = false
 
     private val _uiState: MutableStateFlow<MiloUiState> = MutableStateFlow(
         composeUiState(
@@ -131,6 +136,10 @@ class MiloViewModel(application: Application) : AndroidViewModel(application) {
                         isLoaded = true,
                         isDemoMode = false
                     )
+                }
+                if (!hasBootstrappedCloud && !snapshot.authToken.isNullOrBlank() && CloudSyncClient.isConfigured()) {
+                    hasBootstrappedCloud = true
+                    launchCloudRefresh(snapshot)
                 }
             }
         }
@@ -955,11 +964,221 @@ class MiloViewModel(application: Application) : AndroidViewModel(application) {
         NotificationHelper.postTestNotification(getApplication())
     }
 
+    fun clearAuthError() {
+        _authError.value = null
+        refreshActiveUiState()
+    }
+
+    fun registerAccount(
+        username: String,
+        password: String,
+        displayName: String,
+        gradeLevel: String,
+        schoolId: String,
+        courseId: String,
+        dailyGoalMinutes: Int
+    ) {
+        if (!CloudSyncClient.isConfigured()) {
+            _authError.value = "Cloud server URL is not configured in this build. Continue offline or add MILO_API_URL in local.properties."
+            refreshActiveUiState()
+            return
+        }
+        viewModelScope.launch {
+            _authBusy.value = true
+            _authError.value = null
+            refreshActiveUiState()
+
+            val seed = sandbox.realSnapshot.copy(
+                displayName = displayName.ifBlank { username },
+                gradeLevelLabel = gradeLevel,
+                selectedSchoolId = schoolId,
+                activeCourseId = courseId,
+                dailyGoalMinutes = dailyGoalMinutes.coerceIn(5, 60),
+                hasCompletedOnboarding = true
+            )
+            val result = CloudSyncClient.register(
+                username = username.trim(),
+                password = password,
+                displayName = displayName.trim().ifBlank { username.trim() },
+                gradeLevel = gradeLevel,
+                schoolId = schoolId,
+                activeCourseId = courseId,
+                dailyGoalMinutes = dailyGoalMinutes.coerceIn(5, 60),
+                seedProgress = seed
+            )
+            _authBusy.value = false
+            result.fold(
+                onSuccess = { authRes ->
+                    val merged = applyCloudAuthResult(authRes)
+                    if (sandbox.isDemoMode) {
+                        sandbox.setDemoMode(false, PacingCalculator.currentEpochDay())
+                    }
+                    _uiState.value = composeUiState(merged, isLoaded = true, isDemoMode = false)
+                    refreshCloudLeaderboard(authRes.token)
+                    syncExternalSurfaces()
+                },
+                onFailure = { err ->
+                    _authError.value = err.message ?: "Unable to create account."
+                    refreshActiveUiState()
+                }
+            )
+        }
+    }
+
+    fun loginAccount(username: String, password: String) {
+        if (!CloudSyncClient.isConfigured()) {
+            _authError.value = "Cloud server URL is not configured in this build."
+            refreshActiveUiState()
+            return
+        }
+        viewModelScope.launch {
+            _authBusy.value = true
+            _authError.value = null
+            refreshActiveUiState()
+
+            val fallback = sandbox.realSnapshot
+            val result = CloudSyncClient.login(username.trim(), password, fallback)
+            _authBusy.value = false
+            result.fold(
+                onSuccess = { authRes ->
+                    val merged = applyCloudAuthResult(authRes)
+                    if (sandbox.isDemoMode) {
+                        sandbox.setDemoMode(false, PacingCalculator.currentEpochDay())
+                    }
+                    _uiState.value = composeUiState(merged, isLoaded = true, isDemoMode = false)
+                    refreshCloudLeaderboard(authRes.token)
+                    syncExternalSurfaces()
+                },
+                onFailure = { err ->
+                    _authError.value = err.message ?: "Sign in failed."
+                    refreshActiveUiState()
+                }
+            )
+        }
+    }
+
+    fun completeOfflineProfile(
+        displayName: String,
+        gradeLevel: String,
+        schoolId: String,
+        courseId: String,
+        dailyGoalMinutes: Int
+    ) {
+        val today = PacingCalculator.currentEpochDay()
+        val school = SchoolDirectory.getSchool(schoolId)
+        val validCourseId = CourseCatalog.getCourse(courseId).id
+
+        fun applyProfile(snap: UserProgressSnapshot): UserProgressSnapshot = snap.copy(
+            displayName = displayName.trim().ifBlank { "Student" },
+            gradeLevelLabel = gradeLevel,
+            selectedSchoolId = school.id,
+            activeCourseId = validCourseId,
+            examEpochDay = school.defaultExamEpochDay,
+            examTargetEpochMillis = school.defaultExamTargetMillis,
+            afterSchoolReminderHour = school.defaultReminderHour,
+            dailyGoalMinutes = dailyGoalMinutes.coerceIn(5, 60),
+            hasCompletedOnboarding = true
+        )
+
+        viewModelScope.launch {
+            if (sandbox.isDemoMode) {
+                sandbox.setDemoMode(false, today)
+            }
+            val saved = progressStore.updateProgress(today, ::applyProfile)
+            sandbox.onRealStoreLoaded(saved)
+            _uiState.value = composeUiState(saved, isLoaded = true, isDemoMode = false)
+            syncExternalSurfaces()
+        }
+    }
+
+    fun signOutAccount() {
+        val today = PacingCalculator.currentEpochDay()
+        viewModelScope.launch {
+            val updated = progressStore.updateProgress(today) { snap ->
+                snap.copy(authToken = null, accountUsername = null)
+            }
+            sandbox.onRealStoreLoaded(updated)
+            _cloudLeaderboard.value = emptyList()
+            _authError.value = null
+            if (!sandbox.isDemoMode) {
+                _uiState.value = composeUiState(updated, isLoaded = true, isDemoMode = false)
+            }
+        }
+    }
+
+    private suspend fun applyCloudAuthResult(authRes: CloudAuthResult): UserProgressSnapshot {
+        val today = PacingCalculator.currentEpochDay()
+        val school = SchoolDirectory.getSchool(authRes.user.schoolId)
+        val cloudSnap = authRes.progress.copy(
+            authToken = authRes.token,
+            accountUsername = authRes.user.username,
+            displayName = authRes.user.displayName.ifBlank { authRes.user.username },
+            gradeLevelLabel = authRes.user.gradeLevel,
+            selectedSchoolId = school.id,
+            activeCourseId = CourseCatalog.getCourse(authRes.user.activeCourseId).id,
+            dailyGoalMinutes = authRes.user.dailyGoalMinutes.coerceIn(5, 60),
+            hasCompletedOnboarding = true
+        )
+        val persisted = progressStore.updateProgress(today) { current ->
+            val merged = ProgressStore.enforceMonotonicShield(previous = current, candidate = cloudSnap)
+            merged.copy(
+                authToken = authRes.token,
+                accountUsername = authRes.user.username,
+                displayName = cloudSnap.displayName,
+                gradeLevelLabel = cloudSnap.gradeLevelLabel,
+                selectedSchoolId = cloudSnap.selectedSchoolId,
+                activeCourseId = cloudSnap.activeCourseId,
+                dailyGoalMinutes = cloudSnap.dailyGoalMinutes,
+                hasCompletedOnboarding = true
+            )
+        }
+        sandbox.onRealStoreLoaded(persisted)
+        CloudSyncClient.pushProgress(authRes.token, persisted)
+        return persisted
+    }
+
+    private fun launchCloudRefresh(snapshot: UserProgressSnapshot) {
+        val token = snapshot.authToken?.takeIf { it.isNotBlank() } ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            CloudSyncClient.fetchMe(token, snapshot).onSuccess { authRes ->
+                val merged = applyCloudAuthResult(authRes)
+                if (!sandbox.isDemoMode) {
+                    _uiState.value = composeUiState(merged, isLoaded = true, isDemoMode = false)
+                }
+            }
+            refreshCloudLeaderboard(token)
+        }
+    }
+
+    private suspend fun refreshCloudLeaderboard(token: String) {
+        CloudSyncClient.fetchLeaderboard(token).onSuccess { rows ->
+            if (rows.isNotEmpty()) {
+                _cloudLeaderboard.value = rows
+                refreshActiveUiState()
+            }
+        }
+    }
+
+    private fun refreshActiveUiState() {
+        val snap = sandbox.activeSnapshot
+        _uiState.value = composeUiState(
+            snapshot = snap,
+            isLoaded = _uiState.value.isLoaded,
+            isDemoMode = sandbox.isDemoMode
+        )
+    }
+
     private suspend fun syncExternalSurfaces() {
         if (sandbox.isDemoMode) return
         val app = getApplication<Application>()
         WidgetUpdater.refreshAll(app)
         ReminderScheduler.scheduleDailyReminders(app)
+        val latest = sandbox.realSnapshot
+        val token = latest.authToken
+        if (!token.isNullOrBlank() && CloudSyncClient.isConfigured()) {
+            CloudSyncClient.pushProgress(token, latest)
+            refreshCloudLeaderboard(token)
+        }
     }
 
     private fun composeUiState(
@@ -977,13 +1196,19 @@ class MiloViewModel(application: Application) : AndroidViewModel(application) {
         val selectedSchool = SchoolDirectory.getSchool(snapshot.selectedSchoolId)
 
         val pace = PacingCalculator.calculate(snapshot, units, today, hourOfDay)
-        val leaderboard = BotLeagueEngine.buildLeaderboard(
+        val botLeaderboard = BotLeagueEngine.buildLeaderboard(
             userWeeklyXp = snapshot.weeklyXp,
             leagueTierIndex = snapshot.leagueTierIndex,
             weeklyEpochWeek = snapshot.weeklyEpochWeek.takeIf { it != 0L } ?: currentWeek,
             dayOfWeekIndex = dayOfWeek,
             hourOfDay = hourOfDay
         )
+        val cloudRows = _cloudLeaderboard.value
+        val leaderboard = if (!snapshot.authToken.isNullOrBlank() && cloudRows.isNotEmpty()) {
+            cloudRows
+        } else {
+            botLeaderboard
+        }
         val badges = BadgeEngine.buildBadges(snapshot, units)
 
         val lastWeeklyDay = snapshot.lastWeeklyQuizEpochDay
@@ -1015,7 +1240,10 @@ class MiloViewModel(application: Application) : AndroidViewModel(application) {
             activeCourse = activeCourse,
             allCourses = CourseCatalog.allCourses,
             selectedSchool = selectedSchool,
-            allSchools = SchoolDirectory.allSchools
+            allSchools = SchoolDirectory.allSchools,
+            authBusy = _authBusy.value,
+            authError = _authError.value,
+            cloudLeaderboard = cloudRows
         )
     }
 

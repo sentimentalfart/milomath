@@ -54,7 +54,7 @@ class WebCurriculumExporterTest {
             exportedCourses += 1
         }
 
-        assertEquals(17, exportedCourses)
+        assertEquals(19, exportedCourses)
         assertTrue(File(dataDir, "catalog.json").length() > 100L)
         assertTrue(File(dataDir, "schools.json").length() > 100L)
     }

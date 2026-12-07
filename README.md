@@ -1,13 +1,13 @@
 # MiloMath
 
-Adaptive math learning platform covering **17 complete math courses** from Kindergarten through College & Pure Mathematics, available both as a **GitHub Pages Web App** (`web/`) and a native **Android App** (`app/`).
+Adaptive math learning platform covering **19 complete math courses** from Kindergarten through College & Pure Mathematics—including standard middle school (6th Grade, 7th Grade, 8th Grade) and accelerated magnet pathways—available both as a **Web App** (`web/`) and a native **Android App** (`app/`).
 
 ## Key Features
-- **Adaptive Pathways**: 17 courses from Kindergarten through Math 7/8, High School Magnet, and College / Pure Analysis, paired with local school calendars and auto-break travel protection.
-- **Teach-First Pretests & Watch-First Examples**: Every lesson offers a 3-question pretest with an instant **"I don't know this yet — Teach me!"** jump button, step-by-step Watch-First worked examples, and **Show Me How** walkthroughs.
-- **No-Calc Enforcement & Built-In Scratchpad**: Automatically enforces no-calculator fluency skills while providing a collapsible Scientific Calculator and interactive drawing Scratchpad on every problem.
-- **Direct IXL Practice Links**: Opens exact skill pages alongside weak-spot detection and unlimited rapid-fire practice.
-- **Cookie Vault & Cross-Device Restore Codes**: Progress saves automatically in chunked browser cookies and can be transferred across phones, Chromebooks, or computers using a compact `MILO1-...` Restore Code.
+- **Adaptive Pathways & Student Onboarding**: 19 courses from Kindergarten through 6th–8th Grade, Math 6/7 & 7/8, High School Magnet, and College / Pure Analysis, with personalized onboarding, local school calendars, and auto-break travel protection.
+- **Smart Placement & Pretests**: Placement tests include an instant **"I don't know"** skip option so nobody has to guess, and 3-question lesson pretests unlock skipping only when at most 1 question is missed.
+- **Dynamic Procedural Questions**: Freshly generated problem variations and shuffled choices mean answers can't just be memorized across retries.
+- **Teach-First Examples & Show Me How**: Every lesson pairs Watch-First step-by-step worked examples with hints, a collapsible Scientific Calculator (auto-locked on no-calculator fluency skills), an interactive Scratchpad, and direct IXL practice links.
+- **Accounts & Cross-Device Sync**: Sign in with a MiloMath account to save streaks, XP, mastery stars, and leagues across devices, or practice offline / in Demo Mode anytime.
 
 ## Web Development (`web/`)
 ```bash

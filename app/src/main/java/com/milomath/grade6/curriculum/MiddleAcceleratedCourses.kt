@@ -623,7 +623,474 @@ object MiddleAcceleratedCourses {
         )
     )
 
+    // =========================================================================
+    // 0A. GRADE 7 MATH (STANDARD MIDDLE SCHOOL — UNITS 701..705)
+    // =========================================================================
+    val grade7Units: List<UnitSpec> = listOf(
+        buildCourseUnit(
+            id = 701,
+            title = "Rational Numbers & Integer Ops",
+            subtitle = "Add, subtract, multiply & divide positive and negative numbers",
+            standardCodes = "7.NR.1",
+            domain = Domain.NUMERICAL_REASONING,
+            accentHex = 0xFF2563EB,
+            visualType = VisualToolType.INTEGER_NUMBER_LINE,
+            lessons = listOf(
+                buildCourseLesson(
+                    id = "g7_u1_l1", unitId = 701, orderIndex = 1,
+                    title = "Add & Subtract Integers & Fractions",
+                    subtitle = "Number lines, zero pairs & signed fraction arithmetic",
+                    standardCode = "7.NR.1.2",
+                    domain = Domain.NUMERICAL_REASONING,
+                    ixlSkillName = "IXL 7th Grade: Add and Subtract Integers",
+                    ixlUrl = "https://www.ixl.com/math/grade-7/add-and-subtract-integers",
+                    miloTip = "Turn subtraction into adding the opposite: a − (−b) = a + b!",
+                    allowCalculator = false,
+                    watchTitle = "Watch Milo Solve: −8 − (−5)",
+                    watchSteps = listOf(
+                        ws("−8 − (−5)", "Subtracting a negative flips into addition!", "Step 1: Keep-Change-Change"),
+                        ws("= −8 + 5", "Different signs: subtract 8 − 5 = 3.", "Step 2: Find difference"),
+                        ws("= −3  ✓", "Since 8 > 5, keep the negative sign!", "Answer: −3")
+                    ),
+                    teachSteps = listOf(
+                        TeachStep("Keep-Change-Change", "Subtracting −b is the same as adding +b.", "−7 − (−10) = −7 + 10 = 3", VisualToolType.INTEGER_NUMBER_LINE, mapOf("value" to "-7")),
+                        TeachStep("Same vs. Different Signs", "Same signs add & keep sign; opposite signs subtract & take the larger magnitude's sign.", "|−9| > |4| → negative")
+                    ),
+                    pretest = listOf(
+                        q("Compute −14 + 9.", "-5", listOf("5", "-23", "23"), "Opposite signs: 14 − 9.", "Keep negative sign.", "Compare 14 and 9.", "14 − 9 = 5.", "14 has negative sign.", "−5", true),
+                        q("Compute −5 − (−12).", "7", listOf("-17", "-7", "17"), "Subtracting a negative becomes addition.", "−5 + 12.", "Rewrite as −5 + 12.", "12 − 5 = 7.", "Positive wins.", "7", true),
+                        q("Evaluate −3.5 + (−2.5).", "-6", listOf("-1", "1", "6"), "Same negative signs add together.", "3.5 + 2.5 = 6.", "Both are negative.", "Add magnitudes: 3.5 + 2.5 = 6.", "Keep negative → −6.", "-6", true)
+                    ),
+                    guided = q("Compute −9 + 4.", "-5", listOf("5", "-13", "13"), "Start at −9 and move 4 right.", "9 − 4 = 5.", "Start at −9.", "Move 4 units right.", "Land on −5.", "-5", true),
+                    practice = listOf(
+                        q("Compute 6 − (−7).", "13", listOf("-1", "1", "-13"), "6 − (−7) becomes 6 + 7.", "Double negative makes plus.", "6 + 7.", "= 13.", "Check: 13.", "13", true),
+                        q("A diver at −18 ft rises 11 ft. New depth?", "-7", listOf("7", "-29", "29"), "−18 + 11.", "18 − 11 = 7.", "Start −18.", "Add +11.", "−7 ft.", "-7", true),
+                        q("Evaluate −1/4 + 3/4.", "1/2", listOf("-1", "1", "-1/2"), "3/4 − 1/4 = 2/4.", "Simplify 2/4.", "Common denominator 4.", "(−1 + 3)/4 = 2/4.", "2/4 = 1/2.", "1/2")
+                    )
+                ),
+                buildCourseLesson(
+                    id = "g7_u1_l2", unitId = 701, orderIndex = 2,
+                    title = "Multiply & Divide Signed Numbers",
+                    subtitle = "Sign rules for integer & rational products and quotients",
+                    standardCode = "7.NR.1.8",
+                    domain = Domain.NUMERICAL_REASONING,
+                    ixlSkillName = "IXL 7th Grade: Multiply and Divide Integers",
+                    ixlUrl = "https://www.ixl.com/math/grade-7/multiply-and-divide-integers",
+                    miloTip = "Two matching signs make a POSITIVE; two opposite signs make a NEGATIVE!",
+                    allowCalculator = false,
+                    watchTitle = "Watch Milo Solve: (−6) × (−4)",
+                    watchSteps = listOf(
+                        ws("(−6) × (−4)", "Multiply magnitudes first: 6 × 4 = 24.", "Step 1: Multiply numbers"),
+                        ws("(−) × (−) = (+)", "Same signs always produce a POSITIVE product!", "Step 2: Apply sign rule"),
+                        ws("= +24  ✓", "Answer is +24!", "Rule: Same signs → +")
+                    ),
+                    teachSteps = listOf(
+                        TeachStep("Product & Quotient Signs", "(+)(+) = +, (−)(−) = +, (+)(−) = −, (−)(+) = −.", "−36 ÷ 9 = −4"),
+                        TeachStep("Three Factors", "Multiply signs two at a time—an odd count of negatives stays negative!", "(−2)(−3)(−1) = −6")
+                    ),
+                    pretest = listOf(
+                        q("Compute (−7) × 6.", "-42", listOf("42", "-1", "-13"), "Different signs → negative.", "7 × 6 = 42.", "Opposite signs make negative.", "7 × 6 = 42.", "Combine sign & product.", "-42", true),
+                        q("Compute (−54) ÷ (−9).", "6", listOf("-6", "9", "-9"), "Same signs → positive.", "54 ÷ 9 = 6.", "Negative ÷ negative = positive.", "54 ÷ 9 = 6.", "Answer: 6.", "6", true),
+                        q("Evaluate (−2) × (−5) × (−3).", "-30", listOf("30", "-10", "10"), "Three negative factors → negative.", "2 × 5 × 3 = 30.", "(−2)(−5) = 10.", "10 × (−3) = −30.", "Final: −30.", "-30", true)
+                    ),
+                    guided = q("Compute (−48) ÷ 8.", "-6", listOf("6", "-8", "8"), "Different signs → negative.", "48 ÷ 8 = 6.", "Negative ÷ positive = negative.", "48 ÷ 8 = 6.", "Result: −6.", "-6", true),
+                    practice = listOf(
+                        q("Compute (−9) × (−8).", "72", listOf("-72", "17", "-17"), "Same signs → positive.", "9 × 8 = 72.", "Two negatives multiply to positive.", "9 × 8 = 72.", "Answer: 72.", "72", true),
+                        q("Compute (−1/2) × (4/5).", "-2/5", listOf("2/5", "-4/7", "4/10"), "Multiply numerators & denominators, keep negative.", "−4/10 simplifies to −2/5.", "Different signs → negative.", "1×4 / 2×5 = 4/10.", "Simplify → −2/5.", "-2/5"),
+                        q("Compute 60 ÷ (−12).", "-5", listOf("5", "-4", "4"), "Different signs → negative.", "60 ÷ 12 = 5.", "Positive ÷ negative = negative.", "60 ÷ 12 = 5.", "Answer: −5.", "-5", true)
+                    )
+                )
+            )
+        ),
+        buildCourseUnit(
+            id = 702,
+            title = "Proportional Relationships & Percents",
+            subtitle = "Unit rates, constant k = y/x, percent change & markups",
+            standardCodes = "7.PAR.4",
+            domain = Domain.PATTERNING_ALGEBRAIC,
+            accentHex = 0xFF10B981,
+            visualType = VisualToolType.RATIO_TAPE,
+            lessons = listOf(
+                buildCourseLesson(
+                    id = "g7_u2_l1", unitId = 702, orderIndex = 1,
+                    title = "Constant of Proportionality (y = kx)",
+                    subtitle = "Find k from tables, graphs & unit rates",
+                    standardCode = "7.PAR.4.4",
+                    domain = Domain.PATTERNING_ALGEBRAIC,
+                    ixlSkillName = "IXL 7th Grade: Find the Constant of Proportionality",
+                    ixlUrl = "https://www.ixl.com/math/grade-7/find-the-constant-of-proportionality-from-a-table",
+                    miloTip = "Always divide y ÷ x to find the constant k, and confirm every row gives the same ratio!",
+                    allowCalculator = true,
+                    watchTitle = "Watch Milo Solve: (4, 18) & (6, 27)",
+                    watchSteps = listOf(
+                        ws("k = y ÷ x = 18 ÷ 4 = 4.5", "Divide y by x on the first point!", "Step 1: Compute y/x"),
+                        ws("Check 27 ÷ 6 = 4.5 ✓", "Same constant! So the equation is y = 4.5x.", "Step 2: Write y = kx")
+                    ),
+                    teachSteps = listOf(
+                        TeachStep("Formula k = y / x", "Proportional graphs always form a straight line passing through (0, 0).", "y = kx"),
+                        TeachStep("Percent Change", "Percent change = |New − Old| ÷ Old × 100%.", "(Δ / Original) × 100%")
+                    ),
+                    pretest = listOf(
+                        q("If y = 7.5x passes through (4, y), what is k?", "7.5", listOf("4", "30", "1.875"), "Look at the coefficient in y = kx.", "k is the multiplier before x.", "Compare to y = kx.", "k = 7.5.", "Check: 4 × 7.5 = 30.", "7.5", true),
+                        q("A store marks up a $40 jacket by 25%. Sale price before tax?", "50", listOf("30", "42.5", "65"), "Find 25% of $40 and add it.", "0.25 × 40 = 10.", "25% of 40 = $10.", "40 + 10 = $50.", "New price: $50.", "50", true),
+                        q("What is 30% of 120?", "36", listOf("40", "24", "3.6"), "0.30 × 120.", "10% is 12, so 30% is 3 × 12.", "Convert 30% = 0.30.", "0.30 × 120 = 36.", "Answer: 36.", "36", true)
+                    ),
+                    guided = q("A proportional line passes through (5, 35). What is k?", "7", listOf("30", "40", "175"), "Compute k = y ÷ x.", "35 ÷ 5.", "k = y / x.", "35 ÷ 5 = 7.", "y = 7x.", "7", true),
+                    practice = listOf(
+                        q("Tickets drop from $50 to $40. What percent decrease is that?", "20%", listOf("10%", "25%", "80%"), "Divide the drop ($10) by original ($50).", "10 ÷ 50 = 0.20.", "Drop = 50 − 40 = 10.", "10 / 50 = 0.20.", "= 20%.", "20%"),
+                        q("If 3 notebooks cost $7.50, how much do 8 notebooks cost?", "20", listOf("18", "24", "15"), "Find unit price first: 7.50 ÷ 3 = 2.50.", "Multiply 2.50 × 8.", "Unit price = $2.50.", "8 × $2.50 = $20.", "Answer: $20.", "20", true),
+                        q("Which equation is proportional?", "y = 3.2x", listOf("y = 3x + 2", "y = x²", "y = 5/x"), "Proportional equations have form y = kx with no +b.", "Only y = 3.2x passes through (0,0) linearly.", "Check y when x=0.", "Must equal 0 and be linear.", "y = 3.2x.", "y = 3.2x")
+                    )
+                )
+            )
+        ),
+        buildCourseUnit(
+            id = 703,
+            title = "Expressions & Two-Step Equations",
+            subtitle = "Combine like terms, distribute & solve px + q = r",
+            standardCodes = "7.PAR.2 • 7.PAR.3",
+            domain = Domain.PATTERNING_ALGEBRAIC,
+            accentHex = 0xFF8B5CF6,
+            visualType = VisualToolType.BALANCE_SCALE,
+            lessons = listOf(
+                buildCourseLesson(
+                    id = "g7_u3_l1", unitId = 703, orderIndex = 1,
+                    title = "Solve Two-Step Equations",
+                    subtitle = "Undo addition/subtraction first, then multiply/divide",
+                    standardCode = "7.PAR.3.1",
+                    domain = Domain.PATTERNING_ALGEBRAIC,
+                    ixlSkillName = "IXL 7th Grade: Solve Two-Step Equations",
+                    ixlUrl = "https://www.ixl.com/math/grade-7/solve-two-step-equations",
+                    miloTip = "Unwrap x in reverse PEMDAS order: undo + or − first, then ÷ or ×!",
+                    allowCalculator = true,
+                    watchTitle = "Watch Milo Solve: 4x − 7 = 21",
+                    watchSteps = listOf(
+                        ws("4x − 7 = 21  →  +7 both sides", "Add 7 first to isolate 4x.", "Step 1: Undo subtraction"),
+                        ws("4x = 28  →  ÷ 4  →  x = 7  ✓", "Divide both sides by 4!", "Step 2: Divide")
+                    ),
+                    teachSteps = listOf(
+                        TeachStep("Reverse Order", "Undo +/− outside the variable term before undoing ×/÷.", "3x + 5 = 20 → 3x = 15 → x = 5", VisualToolType.BALANCE_SCALE, mapOf("lhs" to "3x+5", "rhs" to "20")),
+                        TeachStep("Distributive Property", "Multiply the outside factor by EVERY term inside: a(b + c) = ab + ac.", "2(x − 4) = 2x − 8")
+                    ),
+                    pretest = listOf(
+                        q("Solve for x: 3x + 5 = 26", "7", listOf("9", "6", "10"), "Subtract 5 first.", "21 ÷ 3 = 7.", "3x = 26 − 5 = 21.", "x = 21 ÷ 3.", "x = 7.", "7", true),
+                        q("Expand 4(2x − 3).", "8x − 12", listOf("8x − 3", "6x − 12", "8x + 12"), "Multiply 4 by both 2x and −3.", "4·2x = 8x; 4·(−3) = −12.", "Distribute 4.", "8x − 12.", "Check signs.", "8x − 12"),
+                        q("Solve for x: 5x − 9 = 16", "5", listOf("4", "7", "1.4"), "Add 9 first.", "25 ÷ 5.", "5x = 16 + 9 = 25.", "x = 25 ÷ 5 = 5.", "x = 5.", "5", true)
+                    ),
+                    guided = q("Solve for x: 2x + 8 = 22", "7", listOf("15", "11", "6"), "Subtract 8 from 22 first.", "14 ÷ 2.", "2x = 22 − 8 = 14.", "x = 14 ÷ 2 = 7.", "Verify: 2(7)+8=22.", "7", true),
+                    practice = listOf(
+                        q("Solve for x: 6x − 4 = 32", "6", listOf("5", "7", "4"), "Add 4 to 32 first.", "36 ÷ 6.", "6x = 36.", "x = 6.", "6(6)−4=32 ✓.", "6", true),
+                        q("Combine like terms: 7x − 3 − 2x + 9", "5x + 6", listOf("9x + 6", "5x − 12", "11x"), "Group x terms and constant terms.", "7x−2x=5x; −3+9=6.", "7x − 2x = 5x.", "−3 + 9 = +6.", "5x + 6.", "5x + 6"),
+                        q("Solve for x: 4x + 9 = 37", "7", listOf("8", "6", "11"), "Subtract 9 first.", "28 ÷ 4.", "4x = 28.", "x = 7.", "Check: 4(7)+9=37.", "7", true)
+                    )
+                )
+            )
+        ),
+        buildCourseUnit(
+            id = 704,
+            title = "Scale Drawings, Circles & Volume",
+            subtitle = "Circumference, circle area πr², scale factor & prisms",
+            standardCodes = "7.GSR.5",
+            domain = Domain.GEOMETRIC_SPATIAL,
+            accentHex = 0xFFF59E0B,
+            visualType = VisualToolType.POLYGON_NET,
+            lessons = listOf(
+                buildCourseLesson(
+                    id = "g7_u4_l1", unitId = 704, orderIndex = 1,
+                    title = "Circles: Circumference & Area",
+                    subtitle = "C = 2πr = πd and A = πr²",
+                    standardCode = "7.GSR.5.4",
+                    domain = Domain.GEOMETRIC_SPATIAL,
+                    ixlSkillName = "IXL 7th Grade: Circumference and Area of Circles",
+                    ixlUrl = "https://www.ixl.com/math/grade-7/area-and-circumference-of-circles",
+                    miloTip = "Radius is HALF the diameter! Always check whether a problem gives r or d before plugging into πr²!",
+                    allowCalculator = true,
+                    watchTitle = "Watch Milo Find Area for r = 5 cm",
+                    watchSteps = listOf(
+                        ws("A = π × r² = π × 5²", "Square the radius 5 first (5 × 5 = 25).", "Step 1: Square radius"),
+                        ws("≈ 3.14 × 25 = 78.5 cm²  ✓", "Multiply 25 by π ≈ 3.14!", "Step 2: Multiply by π")
+                    ),
+                    teachSteps = listOf(
+                        TeachStep("Circumference vs. Area", "Circumference (border) uses diameter: C = πd. Area (inside) squares radius: A = πr².", "r = d ÷ 2"),
+                        TeachStep("Scale Drawings", "Multiply drawing measurements by the scale factor k to get actual size.", "Actual = Drawing × k")
+                    ),
+                    pretest = listOf(
+                        q("A circle has radius r = 4 in. Exact area in terms of π?", "16π", listOf("8π", "4π", "32π"), "Use A = πr².", "4² = 16.", "r = 4.", "A = π(4²) = 16π.", "16π in².", "16π"),
+                        q("A circle has diameter 10 cm. Exact circumference?", "10π", listOf("5π", "25π", "100π"), "Use C = πd.", "d = 10.", "C = π × d.", "10π cm.", "Answer: 10π.", "10π"),
+                        q("Map scale is 1 in = 15 miles. How far is 3.5 inches?", "52.5", listOf("45", "35", "18.5"), "Multiply 3.5 × 15.", "3×15 + 0.5×15.", "3 × 15 = 45.", "0.5 × 15 = 7.5 → 52.5.", "52.5 miles.", "52.5", true)
+                    ),
+                    guided = q("Circle diameter = 12 m. What is its radius r?", "6", listOf("24", "12", "36"), "Radius is half the diameter.", "12 ÷ 2.", "r = d / 2.", "12 ÷ 2 = 6.", "r = 6 m.", "6", true),
+                    practice = listOf(
+                        q("Circle radius = 6. Exact area in terms of π?", "36π", listOf("12π", "6π", "72π"), "A = πr².", "6² = 36.", "r = 6.", "A = 36π.", "36π.", "36π"),
+                        q("Scale factor from small shape to large shape is 3. If a side is 4 cm, new side?", "12", listOf("7", "1.33", "36"), "Multiply side × scale factor.", "4 × 3.", "Drawing side is 4 cm.", "Scale factor k = 3.", "4 × 3 = 12.", "New length = 12 cm.", true),
+                        q("Volume of prism with base area 18 cm² and height 5 cm?", "90", listOf("23", "45", "180"), "V = B × h.", "18 × 5.", "V = Base Area × height.", "18 × 5 = 90.", "90 cm³.", "90", true)
+                    )
+                )
+            )
+        ),
+        buildCourseUnit(
+            id = 705,
+            title = "Probability & Random Sampling",
+            subtitle = "Simple/compound events & comparing populations",
+            standardCodes = "7.PR.6",
+            domain = Domain.NUMERICAL_REASONING,
+            accentHex = 0xFFEC4899,
+            visualType = VisualToolType.DOT_PLOT_MEAN,
+            lessons = listOf(
+                buildCourseLesson(
+                    id = "g7_u5_l1", unitId = 705, orderIndex = 1,
+                    title = "Simple & Compound Probability",
+                    subtitle = "Sample spaces, theoretical vs. experimental chance",
+                    standardCode = "7.PR.6.2",
+                    domain = Domain.NUMERICAL_REASONING,
+                    ixlSkillName = "IXL 7th Grade: Probability of Simple Events",
+                    ixlUrl = "https://www.ixl.com/math/grade-7/probability-of-simple-events",
+                    miloTip = "Probability is ALWAYS between 0 (impossible) and 1 (certain): P(event) = Favorable ÷ Total!",
+                    allowCalculator = true,
+                    watchTitle = "Watch Milo Solve: Bag of 3 Red, 5 Blue, 2 Green",
+                    watchSteps = listOf(
+                        ws("Total marbles = 3 + 5 + 2 = 10", "Count ALL items first for the denominator.", "Step 1: Total outcomes"),
+                        ws("P(Red) = 3/10 = 0.30 (30%)  ✓", "Put 3 favorable red marbles over 10 total!", "Answer: 3/10")
+                    ),
+                    teachSteps = listOf(
+                        TeachStep("Single Event Formula", "P(A) = Favorable outcomes ÷ Total equally likely outcomes.", "0 ≤ P(A) ≤ 1"),
+                        TeachStep("Compound Independent Events", "Multiply probabilities together: P(A and B) = P(A) × P(B).", "(1/2) × (1/6) = 1/12")
+                    ),
+                    pretest = listOf(
+                        q("Roll a standard 6-sided die. Probability of rolling an even number?", "1/2", listOf("1/6", "1/3", "2/3"), "Even numbers: 2, 4, 6 (3 out of 6).", "Simplify 3/6.", "Favorable: 3.", "Total: 6.", "3/6 = 1/2.", "1/2"),
+                        q("Flip a coin AND roll a 6-sided die. Total outcomes?", "12", listOf("8", "6", "2"), "Fundamental Counting Principle: multiply 2 × 6.", "2 × 6 = 12.", "Coin has 2 outcomes.", "Die has 6 outcomes.", "2 × 6 = 12.", "12", true),
+                        q("P(Rain) = 0.35. What is P(No Rain)?", "0.65", listOf("0.35", "1.35", "0.75"), "Complements add to 1.", "1 − 0.35.", "Total probability is 1.00.", "Subtract rain chance: 1.00 − 0.35.", "= 0.65.", "65% chance no rain.", true)
+                    ),
+                    guided = q("Spinner has 4 red, 4 blue, 2 yellow sections. P(yellow)?", "1/5", listOf("2/8", "1/2", "1/4"), "Total = 10 sections; 2 are yellow.", "Simplify 2/10.", "2 ÷ 10 = 2/10.", "Divide top & bottom by 2.", "1/5.", "1/5"),
+                    practice = listOf(
+                        q("Toss two fair coins. P(Heads on BOTH)?", "1/4", listOf("1/2", "1/3", "3/4"), "Multiply (1/2) × (1/2).", "4 outcomes total: HH, HT, TH, TT.", "(1/2) × (1/2) = 1/4.", "Only HH counts.", "1/4.", "1/4"),
+                        q("A survey picks 50 random students from the whole cafeteria. Biased or Unbiased?", "Unbiased", listOf("Biased", "Impossible", "Too small to use"), "Randomly sampling across the whole school represents everyone!", "Everyone has equal chance.", "Random across all students.", "Fair representation.", "Unbiased.", "Unbiased"),
+                        q("In 40 spins, Blue landed 12 times. Experimental P(Blue)?", "3/10", listOf("1/4", "12/28", "1/3"), "12 ÷ 40 simplifies by 4.", "12/40 = 3/10.", "12 favorable out of 40.", "12÷4 / 40÷4 = 3/10.", "3/10 (0.3).", "3/10")
+                    )
+                )
+            )
+        )
+    )
+
+    // =========================================================================
+    // 0B. GRADE 8 MATH (STANDARD PRE-ALGEBRA — UNITS 801..805)
+    // =========================================================================
+    val grade8Units: List<UnitSpec> = listOf(
+        buildCourseUnit(
+            id = 801,
+            title = "Exponents, Roots & Scientific Notation",
+            subtitle = "Exponent laws, square/cube roots & irrational numbers",
+            standardCodes = "8.NR.1 • 8.NR.2",
+            domain = Domain.NUMERICAL_REASONING,
+            accentHex = 0xFF2563EB,
+            visualType = VisualToolType.EXPRESSION_TILES,
+            lessons = listOf(
+                buildCourseLesson(
+                    id = "g8_u1_l1", unitId = 801, orderIndex = 1,
+                    title = "Laws of Exponents & Roots",
+                    subtitle = "Product/quotient rules, negative exponents & √ vs ∛",
+                    standardCode = "8.NR.2.1",
+                    domain = Domain.NUMERICAL_REASONING,
+                    ixlSkillName = "IXL 8th Grade: Multiplication and Division with Exponents",
+                    ixlUrl = "https://www.ixl.com/math/grade-8/multiplication-and-division-with-exponents",
+                    miloTip = "Same base multiplying → ADD exponents! Same base dividing → SUBTRACT exponents! Anything⁰ = 1!",
+                    allowCalculator = false,
+                    watchTitle = "Watch Milo Simplify: (x⁵ · x³) / x²",
+                    watchSteps = listOf(
+                        ws("x⁵ · x³ = x^(5+3) = x⁸", "Multiplying same base adds exponents!", "Step 1: Product rule"),
+                        ws("x⁸ / x² = x^(8−2) = x⁶  ✓", "Dividing subtracts top exponent minus bottom exponent!", "Step 2: Quotient rule")
+                    ),
+                    teachSteps = listOf(
+                        TeachStep("Zero & Negative Exponents", "x⁰ = 1 (for x ≠ 0), and negative exponent means reciprocal: x⁻ⁿ = 1/xⁿ.", "5⁻² = 1/25"),
+                        TeachStep("Irrational vs. Rational", "√(perfect square) like √49 = 7 is rational; non-terminating non-repeating roots like √2 or π are irrational.", "√2 ≈ 1.414...")
+                    ),
+                    pretest = listOf(
+                        q("Simplify 3⁴ × 3² as a power of 3.", "3^6", listOf("3^8", "9^6", "3^2"), "Same base → add exponents.", "4 + 2 = 6.", "Base stays 3.", "4 + 2 = 6.", "3^6.", "3^6"),
+                        q("Evaluate √144.", "12", listOf("72", "14", "11"), "What positive number squared equals 144?", "12 × 12 = 144.", "12² = 144.", "√144 = 12.", "Answer: 12.", "12", true),
+                        q("Which number is IRRATIONAL?", "√7", listOf("0.25", "√64", "-3/8"), "Non-perfect square roots never terminate or repeat.", "7 is not a square number.", "0.25, √64=8, and −3/8 are rational.", "√7 is irrational.", "√7.", "√7")
+                    ),
+                    guided = q("Simplify x⁷ / x³.", "x^4", listOf("x^10", "x^21", "1/x^4"), "Subtract exponents: 7 − 3.", "7 − 3 = 4.", "Quotient rule.", "7 − 3 = 4.", "x^4.", "x^4"),
+                    practice = listOf(
+                        q("Evaluate 9⁰.", "1", listOf("0", "9", "-1"), "Any nonzero number to the 0 power equals 1!", "x⁰ = 1.", "Exponent is 0.", "9⁰ = 1.", "Answer: 1.", "1", true),
+                        q("Evaluate ∛27 (cube root of 27).", "3", listOf("9", "27", "81"), "What number cubed equals 27?", "3 × 3 × 3 = 27.", "3³ = 27.", "∛27 = 3.", "3.", "3", true),
+                        q("Write 4,200,000 in scientific notation.", "4.2 × 10^6", listOf("42 × 10^5", "4.2 × 10^5", "0.42 × 10^7"), "Coefficient must be between 1 and 10.", "Move decimal 6 places left.", "4.2 is between 1 and 10.", "6 jumps left → 10^6.", "4.2 × 10^6.", "4.2 × 10^6")
+                    )
+                )
+            )
+        ),
+        buildCourseUnit(
+            id = 802,
+            title = "Linear Equations, Slope & Intercepts",
+            subtitle = "Multi-step variables both sides & y = mx + b",
+            standardCodes = "8.PAR.3 • 8.PAR.4",
+            domain = Domain.PATTERNING_ALGEBRAIC,
+            accentHex = 0xFF10B981,
+            visualType = VisualToolType.COORDINATE_PLANE,
+            lessons = listOf(
+                buildCourseLesson(
+                    id = "g8_u2_l1", unitId = 802, orderIndex = 1,
+                    title = "Slope & y = mx + b",
+                    subtitle = "Compute slope m = Δy/Δx & graph linear equations",
+                    standardCode = "8.PAR.4.1",
+                    domain = Domain.PATTERNING_ALGEBRAIC,
+                    ixlSkillName = "IXL 8th Grade: Slope-Intercept Form",
+                    ixlUrl = "https://www.ixl.com/math/grade-8/slope-intercept-form-find-the-slope-and-y-intercept",
+                    miloTip = "m is Rise over Run (y₂ − y₁)/(x₂ − x₁), and b is where the line crosses the y-axis at x = 0!",
+                    allowCalculator = true,
+                    watchTitle = "Watch Milo Find Slope of (1, 3) & (4, 15)",
+                    watchSteps = listOf(
+                        ws("m = (15 − 3) / (4 − 1) = 12 / 3", "Subtract y values on top, x values in the SAME order on bottom!", "Step 1: Rise ÷ Run"),
+                        ws("m = 4  ✓", "The slope is 4!", "Answer: 4")
+                    ),
+                    teachSteps = listOf(
+                        TeachStep("Slope-Intercept Form", "In y = mx + b, m = slope (rate of change) and b = y-intercept (starting point at x = 0).", "y = −2x + 7 → m = −2, b = 7"),
+                        TeachStep("Variables on Both Sides", "Move all variable terms to one side and constants to the other.", "5x − 2 = 2x + 10 → 3x = 12 → x = 4")
+                    ),
+                    pretest = listOf(
+                        q("Find the slope of the line passing through (2, 5) and (5, 17).", "4", listOf("3", "6", "-4"), "Use (y₂−y₁)/(x₂−x₁).", "(17−5)/(5−2) = 12/3.", "Rise = 12.", "Run = 3.", "12 ÷ 3 = 4.", "4", true),
+                        q("What is the y-intercept of y = −3x + 8?", "8", listOf("-3", "3", "-8"), "In y = mx + b, b is the y-intercept.", "Set x = 0 → y = 8.", "Look at constant term.", "b = 8.", "(0, 8).", "8", true),
+                        q("Solve for x: 6x + 2 = 4x + 14", "6", listOf("8", "4", "12"), "Subtract 4x from both sides.", "2x + 2 = 14.", "2x = 12.", "x = 6.", "Check: 38 = 38 ✓.", "6", true)
+                    ),
+                    guided = q("What is the slope m of y = −5x + 11?", "-5", listOf("11", "5", "-11"), "Coefficient of x is slope m.", "Look before x.", "Compare with y = mx + b.", "m = −5.", "Answer: −5.", "-5", true),
+                    practice = listOf(
+                        q("Find the slope between (1, 2) and (3, 8).", "3", listOf("2", "6", "1/3"), "(8−2)/(3−1).", "6 ÷ 2.", "Rise = 6.", "Run = 2.", "m = 3.", "3", true),
+                        q("A gym charges $30 signup plus $25/month. Equation for cost C after m months?", "C = 25m + 30", listOf("C = 30m + 25", "C = 55m", "C = 25m − 30"), "Monthly rate = slope, one-time fee = y-intercept.", "25 is per month.", "Slope = 25.", "Initial b = 30.", "C = 25m + 30.", "C = 25m + 30"),
+                        q("Solve for x: 2x + 7 = 19", "6", listOf("5", "13", "8"), "Subtract 7, divide by 2.", "12 ÷ 2 = 6.", "2x = 12.", "x = 6.", "Answer: 6.", "6", true)
+                    )
+                )
+            )
+        ),
+        buildCourseUnit(
+            id = 803,
+            title = "Functions & Systems of Equations",
+            subtitle = "Linear vs. nonlinear functions & solving 2-line intersections",
+            standardCodes = "8.FGR.5 • 8.FGR.7",
+            domain = Domain.PATTERNING_ALGEBRAIC,
+            accentHex = 0xFF8B5CF6,
+            visualType = VisualToolType.COORDINATE_PLANE,
+            lessons = listOf(
+                buildCourseLesson(
+                    id = "g8_u3_l1", unitId = 803, orderIndex = 1,
+                    title = "Functions & Systems Intersection",
+                    subtitle = "Vertical Line Test, function rules & substitution",
+                    standardCode = "8.FGR.7.1",
+                    domain = Domain.PATTERNING_ALGEBRAIC,
+                    ixlSkillName = "IXL 8th Grade: Solve a System of Equations",
+                    ixlUrl = "https://www.ixl.com/math/grade-8/solve-a-system-of-equations-by-graphing",
+                    miloTip = "Every input x in a function gets ONLY ONE output y! And a system's solution (x, y) makes BOTH equations true!",
+                    allowCalculator = true,
+                    watchTitle = "Watch Milo Solve: y = 2x and y = x + 4",
+                    watchSteps = listOf(
+                        ws("2x = x + 4  →  x = 4", "Set both y-expressions equal!", "Step 1: Substitute"),
+                        ws("y = 2(4) = 8  →  (4, 8)  ✓", "Plug x = 4 back in to find y = 8!", "Intersection: (4, 8)")
+                    ),
+                    teachSteps = listOf(
+                        TeachStep("What Makes a Function?", "No input x can map to two different outputs y (Vertical Line Test on a graph).", "{(1,3), (2,3)} OK; {(1,3), (1,5)} NOT OK"),
+                        TeachStep("System Solutions", "1 solution = lines cross; 0 solutions = parallel (same slope, different b); Infinite = identical lines.", "Parallel → No solution")
+                    ),
+                    pretest = listOf(
+                        q("Given f(x) = 3x − 4, what is f(5)?", "11", listOf("15", "19", "1"), "Plug x = 5 into 3x − 4.", "15 − 4 = 11.", "3(5) = 15.", "15 − 4 = 11.", "f(5) = 11.", "11", true),
+                        q("Where do y = 3x and y = x + 6 intersect?", "(3, 9)", listOf("(2, 6)", "(6, 12)", "(3, 6)"), "Solve 3x = x + 6.", "2x = 6 → x = 3.", "3x = x + 6 → x = 3.", "y = 3(3) = 9.", "(3, 9).", "(3, 9)"),
+                        q("How many solutions do y = 4x + 1 and y = 4x − 5 have?", "No solution", listOf("One solution", "Two solutions", "Infinite solutions"), "Same slope (4) and different y-intercepts = parallel lines!", "Parallel lines never cross.", "Slopes both equal 4.", "Intercepts differ (1 vs −5).", "No solution.", "No solution")
+                    ),
+                    guided = q("Which function is NONLINEAR?", "y = x^2 + 1", listOf("y = 2x − 7", "y = 5", "y = −x/3"), "Linear functions never have exponents on x like x².", "Look for x².", "y = mx + b has power 1 on x.", "y = x^2 + 1 curves into a parabola.", "Nonlinear: y = x^2 + 1.", "y = x^2 + 1"),
+                    practice = listOf(
+                        q("Solve system: x + y = 10 and y = 4x. Find x.", "2", listOf("4", "8", "5"), "Substitute 4x for y: x + 4x = 10.", "5x = 10.", "x + 4x = 5x = 10.", "x = 2.", "Check: y = 8, 2+8=10.", "2", true),
+                        q("Which relation is NOT a function?", "{(2, 1), (2, 4), (3, 5)}", listOf("{(1, 5), (2, 5), (3, 5)}", "{(0, 0), (1, 1), (2, 4)}", "{(5, 2), (6, 3), (7, 4)}"), "Check if any x-value repeats with different y-values.", "x = 2 repeats!", "Input 2 goes to BOTH 1 and 4.", "Fails function rule.", "{(2, 1), (2, 4), (3, 5)}.", "{(2, 1), (2, 4), (3, 5)}"),
+                        q("Evaluate g(x) = −2x + 9 at x = 3.", "3", listOf("15", "6", "-3"), "−2(3) + 9.", "−6 + 9 = 3.", "−2 × 3 = −6.", "−6 + 9 = 3.", "Answer: 3.", "3", true)
+                    )
+                )
+            )
+        ),
+        buildCourseUnit(
+            id = 804,
+            title = "Pythagorean Theorem & Transformations",
+            subtitle = "a² + b² = c², translations, reflections, rotations & dilations",
+            standardCodes = "8.GSR.8",
+            domain = Domain.GEOMETRIC_SPATIAL,
+            accentHex = 0xFFF59E0B,
+            visualType = VisualToolType.POLYGON_NET,
+            lessons = listOf(
+                buildCourseLesson(
+                    id = "g8_u4_l1", unitId = 804, orderIndex = 1,
+                    title = "Pythagorean Theorem (a² + b² = c²)",
+                    subtitle = "Find hypotenuse c, missing legs & distance between points",
+                    standardCode = "8.GSR.8.2",
+                    domain = Domain.GEOMETRIC_SPATIAL,
+                    ixlSkillName = "IXL 8th Grade: Pythagorean Theorem",
+                    ixlUrl = "https://www.ixl.com/math/grade-8/pythagorean-theorem-find-the-length-of-the-hypotenuse",
+                    miloTip = "c is ALWAYS the longest side across from the 90° box! Solve a² + b² = c², then don't forget √ at the end!",
+                    allowCalculator = true,
+                    watchTitle = "Watch Milo Solve: Legs a = 6 and b = 8",
+                    watchSteps = listOf(
+                        ws("6² + 8² = c²  →  36 + 64 = 100", "Square both legs and add them!", "Step 1: a² + b²"),
+                        ws("c = √100 = 10  ✓", "Take the square root to get c = 10!", "Step 2: Take √")
+                    ),
+                    teachSteps = listOf(
+                        TeachStep("Find Hypotenuse vs. Leg", "Hypotenuse: c = √(a² + b²). Missing leg: b = √(c² − a²).", "3-4-5, 5-12-13, 6-8-10"),
+                        TeachStep("Rigid Motions vs. Dilations", "Translations, reflections, rotations keep size/shape (congruent). Dilations multiply (x, y) by scale factor k (similar).", "Dilation: (kx, ky)")
+                    ),
+                    pretest = listOf(
+                        q("Right triangle has legs 5 and 12. Hypotenuse c?", "13", listOf("17", "7", "169"), "5² + 12² = 25 + 144 = 169.", "Take √169.", "25 + 144 = 169.", "√169 = 13.", "c = 13.", "13", true),
+                        q("Hypotenuse c = 10 and leg a = 6. Other leg b?", "8", listOf("4", "16", "12"), "b² = c² − a² = 100 − 36 = 64.", "Take √64.", "100 − 36 = 64.", "√64 = 8.", "b = 8.", "8", true),
+                        q("Translate point (2, −3) right 4 and up 5. New point?", "(6, 2)", listOf("(-2, 2)", "(6, -8)", "(7, 1)"), "Add 4 to x and 5 to y.", "(2+4, −3+5).", "x = 2 + 4 = 6.", "y = −3 + 5 = 2.", "(6, 2).", "(6, 2)")
+                    ),
+                    guided = q("Right triangle legs are 3 and 4. Find hypotenuse c.", "5", listOf("7", "12", "25"), "3² + 4² = 9 + 16 = 25.", "√25 = 5.", "a² + b² = 25.", "√25 = 5.", "Classic 3-4-5 triangle!", "5", true),
+                    practice = listOf(
+                        q("Reflect point (−4, 7) across the y-axis.", "(4, 7)", listOf("(-4, -7)", "(4, -7)", "(7, -4)"), "Across y-axis: flip sign of x, keep y!", "(−x, y).", "Flip x from −4 to +4.", "Keep y = 7.", "(4, 7).", "(4, 7)"),
+                        q("Dilate point (6, −9) by scale factor 1/3 centered at origin.", "(2, -3)", listOf("(18, -27)", "(3, -6)", "(-2, 3)"), "Multiply both coordinates by 1/3.", "6÷3=2, −9÷3=−3.", "x = 6 × 1/3 = 2.", "y = −9 × 1/3 = −3.", "(2, −3).", "(2, -3)"),
+                        q("Distance between (0, 0) and (8, 15)?", "17", listOf("23", "7", "120"), "Right triangle legs are 8 and 15!", "8² + 15² = 64 + 225 = 289.", "√289.", "= 17.", "Distance = 17.", "17", true)
+                    )
+                )
+            )
+        ),
+        buildCourseUnit(
+            id = 805,
+            title = "Volume of Cones, Cylinders & Spheres + Scatter Plots",
+            subtitle = "V = πr²h, V = ⅓πr²h, V = 4/3πr³ & lines of best fit",
+            standardCodes = "8.GSR.8.4 • 8.FGR.6",
+            domain = Domain.GEOMETRIC_SPATIAL,
+            accentHex = 0xFF06B6D4,
+            visualType = VisualToolType.DOT_PLOT_MEAN,
+            lessons = listOf(
+                buildCourseLesson(
+                    id = "g8_u5_l1", unitId = 805, orderIndex = 1,
+                    title = "Cylinders, Cones & Spheres + Trend Lines",
+                    subtitle = "Volume formulas & positive/negative associations",
+                    standardCode = "8.GSR.8.4",
+                    domain = Domain.GEOMETRIC_SPATIAL,
+                    ixlSkillName = "IXL 8th Grade: Volume of Cylinders, Cones, and Spheres",
+                    ixlUrl = "https://www.ixl.com/math/grade-8/volume-of-cylinders",
+                    miloTip = "A cone is ALWAYS 1/3 the volume of a cylinder with the exact same radius and height!",
+                    allowCalculator = true,
+                    watchTitle = "Watch Milo Compare Cylinder vs. Cone",
+                    watchSteps = listOf(
+                        ws("Cylinder: V = π r² h = π(3²)(10) = 90π", "Multiply Base Area πr² times height h.", "Step 1: Cylinder volume"),
+                        ws("Cone: V = (1/3) × 90π = 30π  ✓", "Divide the matching cylinder by 3 for the cone!", "Step 2: 1/3 for cone")
+                    ),
+                    teachSteps = listOf(
+                        TeachStep("3D Curved Volumes", "Cylinder = πr²h | Cone = ⅓πr²h | Sphere = (4/3)πr³.", "Cone = Cylinder ÷ 3"),
+                        TeachStep("Scatter Plots", "As x increases: y goes up = positive association; y goes down = negative; scattered = no association.", "y = mx + b trend line")
+                    ),
+                    pretest = listOf(
+                        q("A cylinder has volume 60π cm³. What is the volume of a CONE with the same radius and height?", "20π", listOf("180π", "30π", "15π"), "Cone = 1/3 × Cylinder.", "60π ÷ 3 = 20π.", "Same r and h.", "60π ÷ 3.", "20π cm³.", "20π"),
+                        q("Exact volume of a cylinder with r = 2 and h = 7?", "28π", listOf("14π", "49π", "56π"), "V = π r² h = π(4)(7).", "4 × 7 = 28.", "r² = 4.", "4 × 7 = 28.", "28π.", "28π"),
+                        q("On a scatter plot, older used cars generally cost less money. What association is this?", "Negative association", listOf("Positive association", "No association", "Proportional"), "As age goes UP, price goes DOWN.", "Opposite directions = negative.", "x increases while y decreases.", "Downward trend.", "Negative association.", "Negative association")
+                    ),
+                    guided = q("Exact volume of sphere with r = 3?", "36π", listOf("27π", "108π", "12π"), "V = (4/3)π r³.", "3³ = 27; (4/3)×27 = 36.", "r³ = 27.", "(4/3) × 27 = 36.", "36π.", "36π"),
+                    practice = listOf(
+                        q("Trend line for hours studied (x) vs score (y) is y = 6x + 58. Predict score for 4 hours:", "82", listOf("64", "78", "88"), "Plug x = 4 into 6x + 58.", "24 + 58 = 82.", "6(4) = 24.", "24 + 58 = 82.", "Predicted score: 82.", "82", true),
+                        q("Exact volume of cone with r = 3 and h = 8?", "24π", listOf("72π", "18π", "36π"), "V = (1/3)π(9)(8).", "72π ÷ 3 = 24π.", "r² = 9; 9×8 = 72.", "72 ÷ 3 = 24.", "24π.", "24π"),
+                        q("Exact volume of cylinder with diameter 10 and height 4?", "100π", listOf("40π", "400π", "20π"), "Diameter 10 → radius r = 5!", "V = π(5²)(4) = 100π.", "r = 10 ÷ 2 = 5.", "25 × 4 = 100.", "100π.", "100π")
+                    )
+                )
+            )
+        )
+    )
+
     fun unitsForCourse(courseId: String): List<UnitSpec> = when (courseId) {
+        "grade_7" -> grade7Units
+        "grade_8" -> grade8Units
         "math_7_8" -> math78Units
         "math_6_7" -> math67Units
         "enhanced_algebra" -> enhancedAlgebraUnits
