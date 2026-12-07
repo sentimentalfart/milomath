@@ -70,6 +70,19 @@ export function openDatabase(dbPath = process.env.DB_PATH || '/data/milomath.db'
 
     CREATE INDEX IF NOT EXISTS idx_game_scores_rank
       ON game_scores (game_id, best_score DESC);
+
+    CREATE TABLE IF NOT EXISTS chat_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      channel_key TEXT NOT NULL,
+      sender_id INTEGER NOT NULL,
+      recipient_id INTEGER,
+      body TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_chat_channel_time
+      ON chat_messages (channel_key, created_at DESC);
   `);
 
   return db;

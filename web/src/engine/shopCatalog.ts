@@ -1,4 +1,4 @@
-export type ShopCategory = 'theme' | 'character' | 'sled' | 'powerup';
+export type ShopCategory = 'theme' | 'character' | 'fish' | 'powerup';
 
 export interface ShopCatalogItem {
   id: string;
@@ -11,7 +11,7 @@ export interface ShopCatalogItem {
   badgeText?: string;
 }
 
-export const DEFAULT_OWNED_ITEMS = ['midnight_cobalt', 'milo_classic', 'sled_classic'];
+export const DEFAULT_OWNED_ITEMS = ['midnight_cobalt', 'milo_classic', 'fish_clown'];
 
 export const SHOP_CATALOG: ShopCatalogItem[] = [
   // Unlockable Themes
@@ -138,56 +138,66 @@ export const SHOP_CATALOG: ShopCatalogItem[] = [
     badgeText: '👑 Legend',
   },
 
-  // Unlockable Snow Rider 3D Sleds
+  // Unlockable Deep Reef Fish Skins
   {
-    id: 'sled_classic',
-    category: 'sled',
-    name: 'Timber Racer',
+    id: 'fish_clown',
+    category: 'fish',
+    name: 'Coral Clownfish',
     cost: 0,
-    description: 'Sturdy crimson & pine wooden slope sled.',
-    previewPrimary: '#DC2626',
-    previewSecondary: '#92400E',
-    badgeText: 'Standard',
+    description: 'Vibrant orange-and-white reef diver built for Daily Dives.',
+    previewPrimary: '#F97316',
+    previewSecondary: '#FFFFFF',
+    badgeText: 'Default',
   },
   {
-    id: 'sled_turbo_blue',
-    category: 'sled',
-    name: 'Cobalt Jet Sled',
-    cost: 150,
-    description: 'Aerodynamic racing blue rails with frost runners.',
-    previewPrimary: '#2563EB',
+    id: 'fish_puffer',
+    category: 'fish',
+    name: 'Neon Puffer',
+    cost: 140,
+    description: 'Spiky glowing turquoise pufferfish with party flair.',
+    previewPrimary: '#06B6D4',
+    previewSecondary: '#FDE047',
+    badgeText: 'Party',
+  },
+  {
+    id: 'fish_jelly',
+    category: 'fish',
+    name: 'Electric Jellyfish',
+    cost: 180,
+    description: 'Translucent magenta moon-jelly gliding through twilight depths.',
+    previewPrimary: '#EC4899',
+    previewSecondary: '#C084FC',
+    badgeText: 'Glow',
+  },
+  {
+    id: 'fish_angler',
+    category: 'fish',
+    name: 'Abyssal Angler',
+    cost: 220,
+    description: 'Bioluminescent lantern diver made for the deep trench.',
+    previewPrimary: '#1E3A8A',
     previewSecondary: '#38BDF8',
-    badgeText: 'Jet',
+    badgeText: 'Deep',
   },
   {
-    id: 'sled_candy_cane',
-    category: 'sled',
-    name: 'Peppermint Express',
-    cost: 200,
-    description: 'Festive red-and-white striped winter coaster.',
-    previewPrimary: '#EF4444',
-    previewSecondary: '#F8FAFC',
-    badgeText: 'Festive',
+    id: 'fish_orca',
+    category: 'fish',
+    name: 'Glacier Orca',
+    cost: 280,
+    description: 'Sleek ocean sprinter from northern waters.',
+    previewPrimary: '#0F172A',
+    previewSecondary: '#E0F2FE',
+    badgeText: 'Speed',
   },
   {
-    id: 'sled_aurora',
-    category: 'sled',
-    name: 'Northern Lights Cruiser',
-    cost: 320,
-    description: 'Glowing teal and violet shimmer built for high speeds.',
-    previewPrimary: '#14B8A6',
-    previewSecondary: '#A855F7',
-    badgeText: 'Aurora',
-  },
-  {
-    id: 'sled_golden_rocket',
-    category: 'sled',
-    name: 'Golden Rocket Sled',
-    cost: 450,
-    description: 'Championship gold chassis with twin alpine boosters.',
-    previewPrimary: '#F59E0B',
-    previewSecondary: '#FEF08A',
-    badgeText: 'Rocket',
+    id: 'fish_dragon',
+    category: 'fish',
+    name: 'Bioluminescent Sea Dragon',
+    cost: 420,
+    description: 'Mythic emerald-gold reef guardian of Puffer Party.',
+    previewPrimary: '#10B981',
+    previewSecondary: '#F59E0B',
+    badgeText: 'Mythic',
   },
 
   // Powerups

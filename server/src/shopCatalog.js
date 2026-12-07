@@ -1,7 +1,7 @@
 export const DEFAULT_EQUIPPED = {
   themeId: 'midnight_cobalt',
   characterId: 'milo_classic',
-  sledId: 'sled_classic',
+  fishId: 'fish_clown',
 };
 
 export const SHOP_ITEMS = [
@@ -93,41 +93,48 @@ export const SHOP_ITEMS = [
     description: 'Pure championship gold frame across leaderboards & arenas.',
   },
 
-  // Sleds (Snow Rider 3D)
+  // Deep Reef Sea Creature Skins
   {
-    id: 'sled_classic',
-    category: 'sled',
-    name: 'Timber Racer',
+    id: 'fish_clown',
+    category: 'fish',
+    name: 'Coral Clownfish',
     cost: 0,
-    description: 'Sturdy crimson & pine wooden slope sled.',
+    description: 'Vibrant orange-and-white reef diver built for Daily Dives.',
   },
   {
-    id: 'sled_turbo_blue',
-    category: 'sled',
-    name: 'Cobalt Jet Sled',
-    cost: 150,
-    description: 'Aerodynamic racing blue rails with frost runners.',
+    id: 'fish_puffer',
+    category: 'fish',
+    name: 'Neon Puffer',
+    cost: 140,
+    description: 'Spiky glowing turquoise pufferfish with party flair.',
   },
   {
-    id: 'sled_candy_cane',
-    category: 'sled',
-    name: 'Peppermint Express',
-    cost: 200,
-    description: 'Festive red-and-white striped winter coaster.',
+    id: 'fish_jelly',
+    category: 'fish',
+    name: 'Electric Jellyfish',
+    cost: 180,
+    description: 'Translucent magenta moon-jelly gliding through twilight depths.',
   },
   {
-    id: 'sled_aurora',
-    category: 'sled',
-    name: 'Northern Lights Cruiser',
-    cost: 320,
-    description: 'Glowing teal and violet shimmer built for high speeds.',
+    id: 'fish_angler',
+    category: 'fish',
+    name: 'Abyssal Angler',
+    cost: 220,
+    description: 'Bioluminescent lantern diver made for the deep trench.',
   },
   {
-    id: 'sled_golden_rocket',
-    category: 'sled',
-    name: 'Golden Rocket Sled',
-    cost: 450,
-    description: 'Championship gold chassis with twin alpine boosters.',
+    id: 'fish_orca',
+    category: 'fish',
+    name: 'Glacier Orca',
+    cost: 280,
+    description: 'Sleek ocean sprinter from northern waters.',
+  },
+  {
+    id: 'fish_dragon',
+    category: 'fish',
+    name: 'Bioluminescent Sea Dragon',
+    cost: 420,
+    description: 'Mythic emerald-gold reef guardian of Puffer Party.',
   },
 
   // Powerups

@@ -169,34 +169,80 @@ describe('MiloMath Hardened Backend API', () => {
       .send({ itemId: 'milo_golden' });
     expect(tooExpensive.status).toBe(400);
 
-    // Arcade overview & high score persistence
+    // Arcade overview & high score persistence (Deep Reef Daily Dive + Tower Defense)
     const scoreRes = await request(app)
       .post('/api/arcade/score')
       .set('Authorization', `Bearer ${tokenA}`)
       .send({
-        gameId: 'snow_rider_3d',
-        score: 1450,
-        revivesCompleted: 1,
+        gameId: 'deep_reef_daily',
+        score: 7450,
+        revivesCompleted: 0,
         earnedXp: 35,
         earnedGems: 15,
       });
     expect(scoreRes.status).toBe(200);
-    expect(scoreRes.body.bestScore).toBe(1450);
+    expect(scoreRes.body.bestScore).toBe(7450);
 
     const overview = await request(app)
       .get('/api/arcade/overview')
       .set('Authorization', `Bearer ${tokenA}`);
     expect(overview.status).toBe(200);
     expect(overview.body.boss.name).toBeTruthy();
-    expect(overview.body.snowSlope.topScores[0].bestScore).toBe(1450);
+    expect(Array.isArray(overview.body.pufferRooms)).toBe(true);
+
+    // Fish Skin shop unlock & equip
+    const buyFish = await request(app)
+      .post('/api/shop/purchase')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ itemId: 'fish_puffer' });
+    expect(buyFish.status).toBe(200);
+    expect(buyFish.body.progress.equippedFishId).toBe('fish_puffer');
+
+    // Moderated Friendly Chat (blocks profanity + links; allows friendly lounge & friend DM)
+    const blockedProfanity = await request(app)
+      .post('/api/chat/send')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ channel: 'lounge', text: 'you are an idiot!' });
+    expect(blockedProfanity.status).toBe(400);
+
+    const blockedLink = await request(app)
+      .post('/api/chat/send')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ channel: 'lounge', text: 'check out https://badlink.com' });
+    expect(blockedLink.status).toBe(400);
+
+    const goodLounge = await request(app)
+      .post('/api/chat/send')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ channel: 'lounge', text: 'Good luck on the Daily Dive today!' });
+    expect(goodLounge.status).toBe(201);
+
+    const bUserRow = await request(app)
+      .get('/api/friends')
+      .set('Authorization', `Bearer ${tokenA}`);
+    const betaId = bUserRow.body.friends[0].userId;
+
+    const goodDm = await request(app)
+      .post('/api/chat/send')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ channel: 'dm', friendUserId: betaId, text: 'Want to play Math Chess?' });
+    expect(goodDm.status).toBe(201);
+
+    const alphaId = regA.body.user.id;
+    const dmHistory = await request(app)
+      .get(`/api/chat/messages?channel=dm&friendUserId=${alphaId}`)
+      .set('Authorization', `Bearer ${tokenB}`);
+    expect(dmHistory.status).toBe(200);
+    expect(dmHistory.body.messages.length).toBe(1);
+    expect(dmHistory.body.messages[0].body).toBe('Want to play Math Chess?');
 
     // Spend gems inside game + fetch per-game leaderboard
     const spend = await request(app)
       .post('/api/arcade/spend-gems')
       .set('Authorization', `Bearer ${tokenA}`)
-      .send({ amount: 25, reason: 'Frost Shield' });
+      .send({ amount: 25, reason: 'Sonar Hint' });
     expect(spend.status).toBe(200);
-    expect(spend.body.progress.gems).toBe(170);
+    expect(spend.body.progress.gems).toBe(30);
 
     const failSpend = await request(app)
       .post('/api/arcade/spend-gems')

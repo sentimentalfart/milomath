@@ -1,15 +1,5 @@
 import { useEffect, useState } from 'react';
-import {
-  Crown,
-  Flame,
-  Gamepad2,
-  Gem,
-  Shield,
-  Snowflake,
-  Swords,
-  Wifi,
-  WifiOff,
-} from 'lucide-react';
+import { Crown, Flame, Gamepad2, Gem, Shield, Swords, Waves, Wifi, WifiOff } from 'lucide-react';
 import { fetchArcadeOverview, fetchGameLeaderboard, submitArcadeScore } from '../engine/apiClient';
 import type { MiloRealtimeClient, WsConnectionStatus } from '../engine/realtimeClient';
 import type {
@@ -21,14 +11,14 @@ import type {
   UnitSpec,
   UserProgressSnapshot,
 } from '../types/models';
+import { DeepReefGame } from '../components/games/DeepReefGame';
 import { MathChess } from '../components/games/MathChess';
 import { MathGrandPrix } from '../components/games/MathGrandPrix';
 import { MathTowerDefense } from '../components/games/MathTowerDefense';
 import { MiloQuestRPG } from '../components/games/MiloQuestRPG';
-import { SnowRider3D } from '../components/games/SnowRider3D';
 
 type ActiveGameMode =
-  'hub' | 'snow_rider' | 'milo_quest' | 'math_chess' | 'tower_defense' | 'multiplayer';
+  'hub' | 'deep_reef' | 'milo_quest' | 'math_chess' | 'tower_defense' | 'multiplayer';
 
 export function ArcadePage({
   course,
@@ -41,6 +31,8 @@ export function ArcadePage({
   wsStatus,
   initialMode = 'hub',
   onSpendGems,
+  onPurchaseSkin,
+  onEquipSkin,
   onLocalReward,
   onSyncServerProgress,
 }: {
@@ -54,12 +46,15 @@ export function ArcadePage({
   wsStatus: WsConnectionStatus;
   initialMode?: ActiveGameMode;
   onSpendGems: (amount: number, reason: string) => Promise<void>;
+  onPurchaseSkin: (itemId: string) => Promise<void>;
+  onEquipSkin: (itemId: string) => Promise<void>;
   onLocalReward: (xp: number, gems: number) => void;
   onSyncServerProgress: (next: UserProgressSnapshot) => void;
 }) {
   const [activeMode, setActiveMode] = useState<ActiveGameMode>(initialMode);
   const [overview, setOverview] = useState<ArcadeOverview | null>(null);
   const [tdLeaderboard, setTdLeaderboard] = useState<GameLeaderboardEntry[]>([]);
+  const [deepDailyLeaderboard, setDeepDailyLeaderboard] = useState<GameLeaderboardEntry[]>([]);
 
   useEffect(() => {
     if (!authToken) return;
@@ -68,6 +63,9 @@ export function ArcadePage({
       .catch(() => {});
     fetchGameLeaderboard(authToken, 'tower_defense')
       .then((rows) => setTdLeaderboard(rows))
+      .catch(() => {});
+    fetchGameLeaderboard(authToken, 'deep_reef_daily')
+      .then((rows) => setDeepDailyLeaderboard(rows))
       .catch(() => {});
   }, [authToken]);
 
@@ -90,30 +88,29 @@ export function ArcadePage({
     onLocalReward(payload.earnedXp, payload.earnedGems);
   };
 
-  if (activeMode === 'snow_rider') {
+  if (activeMode === 'deep_reef') {
     return (
-      <SnowRider3D
+      <DeepReefGame
+        progress={progress}
         questionPool={questionPool}
-        equippedSledId={progress.equippedSledId}
-        userGems={progress.gems}
-        snowSlope={overview?.snowSlope}
+        currentUserId={currentUserId}
+        authToken={authToken}
+        realtime={realtime}
+        initialPufferRooms={overview?.pufferRooms ?? []}
+        dailyLeaderboard={deepDailyLeaderboard}
         onSpendGems={onSpendGems}
-        onReportLiveDistance={(dist) => {
-          if (authToken) realtime.send({ type: 'snow:progress', distance: dist });
-        }}
-        onSubmitRun={async (run) => {
+        onPurchaseSkin={onPurchaseSkin}
+        onEquipSkin={onEquipSkin}
+        onCreditRewards={async (res) => {
           await handleArcadeReward({
-            gameId: 'snow_rider_3d',
-            score: run.score,
-            revivesCompleted: run.revivesCompleted,
-            earnedXp: run.earnedXp,
-            earnedGems: run.earnedGems,
+            gameId: res.gameId,
+            score: res.score,
+            revivesCompleted: 0,
+            earnedXp: res.earnedXp,
+            earnedGems: res.earnedGems,
           });
         }}
-        onExit={() => {
-          realtime.send({ type: 'snow:leave' });
-          setActiveMode('hub');
-        }}
+        onExit={() => setActiveMode('hub')}
       />
     );
   }
@@ -245,27 +242,27 @@ export function ArcadePage({
         </div>
       </div>
 
-      {/* 5 Flagship Games Grid */}
-      <div className="grid gap-4 md:grid-cols-2">
-        {/* 1. Snow Rider 3D */}
-        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-sky-400/50 bg-gradient-to-br from-sky-950/60 to-transparent p-5">
+      {/* Flagship Games Responsive Grid */}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {/* 1. Deep Reef: Daily Dive & Puffer Party */}
+        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-cyan-400/50 bg-gradient-to-br from-cyan-950/60 to-transparent p-5">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/20 px-3 py-1 text-[11px] font-extrabold text-sky-300">
-              <Snowflake className="h-3.5 w-3.5" /> 3D DOWNHILL + GEM POWER-UPS
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/20 px-3 py-1 text-[11px] font-extrabold text-cyan-300">
+              <Waves className="h-3.5 w-3.5" /> DAILY DIVE • PUFFER PARTY • FISH SKINS
             </div>
-            <h2 className="text-xl font-extrabold">Snow Rider 3D</h2>
+            <h2 className="text-xl font-extrabold">Deep Reef Trivia</h2>
             <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
-              Real alpine downhill carving past rolling snowballs, pine trees, snowmen, and chasm
-              plank bridges! Launch ski ramps for Air Tricks, grab Gifts (+2 💎), use Frost Shields,
-              and solve 5 problems when you crash.
+              Name common, uncommon, and rare answers faster than the pressure meter, pass the
+              glowing pufferfish in Puffer Party ({overview?.pufferRooms?.length ?? 0} rooms), clear
+              Math Defuse turbo rounds, and unlock Reef Fish Skins!
             </p>
           </div>
           <button
             type="button"
-            onClick={() => setActiveMode('snow_rider')}
+            onClick={() => setActiveMode('deep_reef')}
             className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#0284C7] bg-[#0EA5E9] px-4 py-3 text-xs font-extrabold text-white"
           >
-            Drop Into Snow Rider 3D
+            Dive Into Deep Reef
           </button>
         </div>
 

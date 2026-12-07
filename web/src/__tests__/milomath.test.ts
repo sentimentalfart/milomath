@@ -7,6 +7,7 @@ import { evaluateExpression } from '../engine/calculator';
 import { generateFreshQuestions } from '../engine/dynamicQuestions';
 import { calculatePace, isWeekendEpochDay } from '../engine/pacing';
 import { DEFAULT_OWNED_ITEMS, getShopItem, SHOP_CATALOG } from '../engine/shopCatalog';
+import { buildDiveSchedule, evaluateReefAnswer, REEF_CATEGORIES } from '../engine/reefPrompts';
 import { soundFx } from '../engine/soundFx';
 import {
   createDefaultProgressSnapshot,
@@ -152,12 +153,12 @@ describe('Calculator & Math Answer Equivalence', () => {
   });
 });
 
-describe('Gem Shop Catalog, Themes, Characters, Sleds & Chests', () => {
+describe('Gem Shop Catalog, Themes, Characters, Fish Skins & Chests', () => {
   it('validates shop catalog items and unions owned items & chests on merge', () => {
     expect(SHOP_CATALOG.some((i) => i.category === 'theme')).toBe(true);
     expect(SHOP_CATALOG.some((i) => i.category === 'character')).toBe(true);
-    expect(SHOP_CATALOG.some((i) => i.category === 'sled')).toBe(true);
-    expect(getShopItem('sled_golden_rocket')?.cost).toBe(450);
+    expect(SHOP_CATALOG.some((i) => i.category === 'fish')).toBe(true);
+    expect(getShopItem('fish_dragon')?.cost).toBeGreaterThan(0);
 
     const a = sanitizeSnapshot({
       gems: 180,
@@ -200,5 +201,18 @@ describe('Online Math Chess & Studio Sound FX', () => {
       soundFx.playSpellCast('ice');
       soundFx.playChessMove();
     }).not.toThrow();
+  });
+
+  it('builds a 7-round Deep Reef Daily Dive schedule and scores answer rarities cleanly', () => {
+    const schedule = buildDiveSchedule(20123);
+    expect(schedule).toHaveLength(7);
+    expect(schedule.filter((r) => r.kind === 'trivia')).toHaveLength(5);
+    expect(schedule.filter((r) => r.kind === 'math')).toHaveLength(2);
+
+    const planets = REEF_CATEGORIES.find((c) => c.id === 'planets_space')!;
+    expect(evaluateReefAnswer(planets, 'Mars').tier).toBe('common');
+    expect(evaluateReefAnswer(planets, 'Enceladus').tier).toBe('rare');
+    expect(evaluateReefAnswer(planets, 'Sedna').tier).toBe('abyssal');
+    expect(evaluateReefAnswer(planets, 'not_a_planet_xyz').valid).toBe(false);
   });
 });

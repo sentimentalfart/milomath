@@ -10,6 +10,7 @@ import { openDatabase } from './db.js';
 import { getJwtSecret, hashPassword, signAuthToken, verifyAuthToken, verifyPassword } from './auth.js';
 import { DEFAULT_EQUIPPED, SHOP_ITEMS, SHOP_ITEM_MAP } from './shopCatalog.js';
 import { createRealtimeHub } from './realtime.js';
+import { moderateChatMessage } from './moderation.js';
 
 const RegisterSchema = z.object({
   username: z
@@ -59,12 +60,13 @@ const ShopPurchaseSchema = z.object({
 });
 
 const ShopEquipSchema = z.object({
-  category: z.enum(['theme', 'character', 'sled']),
+  category: z.enum(['theme', 'character', 'fish']),
   itemId: z.string().trim().min(1).max(40),
 });
 
 const GAME_ID_ENUM = z.enum([
-  'snow_rider_3d',
+  'deep_reef_daily',
+  'puffer_party',
   'milo_quest',
   'math_chess',
   'tower_defense',
@@ -94,7 +96,7 @@ function withDefaultShopFields(prog) {
     new Set([
       DEFAULT_EQUIPPED.themeId,
       DEFAULT_EQUIPPED.characterId,
-      DEFAULT_EQUIPPED.sledId,
+      DEFAULT_EQUIPPED.fishId,
       ...owned.map(String),
     ])
   );
@@ -109,7 +111,7 @@ function withDefaultShopFields(prog) {
     claimedChestIds: claimed,
     equippedThemeId: base.equippedThemeId || DEFAULT_EQUIPPED.themeId,
     equippedCharacterId: base.equippedCharacterId || DEFAULT_EQUIPPED.characterId,
-    equippedSledId: base.equippedSledId || DEFAULT_EQUIPPED.sledId,
+    equippedFishId: base.equippedFishId || DEFAULT_EQUIPPED.fishId,
   };
 }
 
@@ -163,7 +165,7 @@ function mergeProgressNonDestructive(existing, incoming) {
     new Set([
       DEFAULT_EQUIPPED.themeId,
       DEFAULT_EQUIPPED.characterId,
-      DEFAULT_EQUIPPED.sledId,
+      DEFAULT_EQUIPPED.fishId,
       ...existingOwned,
       ...incomingOwned,
     ])
@@ -772,7 +774,7 @@ export function createApp({ dbPath } = {}) {
       ownedItems: Array.from(new Set([...p.ownedItems, item.id])),
       equippedThemeId: item.category === 'theme' ? item.id : p.equippedThemeId,
       equippedCharacterId: item.category === 'character' ? item.id : p.equippedCharacterId,
-      equippedSledId: item.category === 'sled' ? item.id : p.equippedSledId,
+      equippedFishId: item.category === 'fish' ? item.id : p.equippedFishId,
     }));
 
     return res.json({ progress: updated });
@@ -800,7 +802,7 @@ export function createApp({ dbPath } = {}) {
       ownedItems: Array.from(new Set([...p.ownedItems, item.id])),
       equippedThemeId: category === 'theme' ? item.id : p.equippedThemeId,
       equippedCharacterId: category === 'character' ? item.id : p.equippedCharacterId,
-      equippedSledId: category === 'sled' ? item.id : p.equippedSledId,
+      equippedFishId: category === 'fish' ? item.id : p.equippedFishId,
     }));
 
     return res.json({ progress: updated });
@@ -885,6 +887,141 @@ export function createApp({ dbPath } = {}) {
       )
       .all(parsed.data);
     return res.json({ gameId: parsed.data, entries });
+  });
+
+  // --------------------------------------------------------------------------
+  // Moderated Friendly Chat REST API (History + Fallback Send)
+  // --------------------------------------------------------------------------
+  app.get('/api/chat/messages', requireAuth, (req, res) => {
+    const channel = req.query.channel === 'dm' ? 'dm' : 'lounge';
+    let channelKey = 'lounge';
+    if (channel === 'dm') {
+      const friendId = Number(req.query.friendUserId);
+      if (!Number.isInteger(friendId) || friendId <= 0) {
+        return res.status(400).json({ error: 'Valid friendUserId required.' });
+      }
+      const isFriend = db
+        .prepare(
+          `SELECT id FROM friendships
+           WHERE status = 'accepted' AND ((requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?))`
+        )
+        .get(req.auth.userId, friendId, friendId, req.auth.userId);
+      if (!isFriend) {
+        return res.status(403).json({ error: 'You can only read DMs with accepted friends.' });
+      }
+      const low = Math.min(req.auth.userId, friendId);
+      const high = Math.max(req.auth.userId, friendId);
+      channelKey = `dm_${low}_${high}`;
+    }
+
+    const rows = db
+      .prepare(
+        `SELECT m.id, m.channel_key AS channelKey, m.sender_id AS senderId, m.recipient_id AS recipientId,
+                m.body, m.created_at AS createdAt, u.username AS senderUsername, u.display_name AS senderName,
+                p.progress_json AS senderProg
+         FROM chat_messages m
+         JOIN users u ON u.id = m.sender_id
+         LEFT JOIN user_progress p ON p.user_id = m.sender_id
+         WHERE m.channel_key = ?
+         ORDER BY m.created_at DESC
+         LIMIT 60`
+      )
+      .all(channelKey)
+      .reverse();
+
+    const messages = rows.map((r) => {
+      let senderChar = DEFAULT_EQUIPPED.characterId;
+      try {
+        senderChar = JSON.parse(r.senderProg || '{}').equippedCharacterId || senderChar;
+      } catch {
+        // ignore
+      }
+      return {
+        id: r.id,
+        channel,
+        channelKey: r.channelKey,
+        senderId: r.senderId,
+        recipientId: r.recipientId,
+        senderUsername: r.senderUsername,
+        senderName: r.senderName,
+        senderChar,
+        body: r.body,
+        createdAt: r.createdAt,
+      };
+    });
+
+    return res.json({ channel, messages });
+  });
+
+  app.post('/api/chat/send', requireAuth, progressLimiter, (req, res) => {
+    const channel = req.body?.channel === 'dm' ? 'dm' : 'lounge';
+    const mod = moderateChatMessage(req.body?.text);
+    if (!mod.ok) {
+      return res.status(400).json({ error: mod.reason });
+    }
+
+    let recipientId = null;
+    let channelKey = 'lounge';
+    if (channel === 'dm') {
+      recipientId = Number(req.body?.friendUserId);
+      if (!Number.isInteger(recipientId) || recipientId <= 0) {
+        return res.status(400).json({ error: 'Valid friendUserId required.' });
+      }
+      const isFriend = db
+        .prepare(
+          `SELECT id FROM friendships
+           WHERE status = 'accepted' AND ((requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?))`
+        )
+        .get(req.auth.userId, recipientId, recipientId, req.auth.userId);
+      if (!isFriend) {
+        return res.status(403).json({ error: 'You can only send Direct Messages to accepted friends.' });
+      }
+      const low = Math.min(req.auth.userId, recipientId);
+      const high = Math.max(req.auth.userId, recipientId);
+      channelKey = `dm_${low}_${high}`;
+    }
+
+    const userRow = db
+      .prepare(
+        `SELECT u.id, u.username, u.display_name, p.progress_json
+         FROM users u
+         LEFT JOIN user_progress p ON p.user_id = u.id
+         WHERE u.id = ?`
+      )
+      .get(req.auth.userId);
+    if (!userRow) {
+      return res.status(404).json({ error: 'Account not found.' });
+    }
+
+    const now = Date.now();
+    const info = db
+      .prepare(
+        `INSERT INTO chat_messages (channel_key, sender_id, recipient_id, body, created_at)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(channelKey, userRow.id, recipientId, mod.cleanText, now);
+
+    let senderChar = DEFAULT_EQUIPPED.characterId;
+    try {
+      senderChar = JSON.parse(userRow.progress_json || '{}').equippedCharacterId || senderChar;
+    } catch {
+      // ignore
+    }
+
+    return res.status(201).json({
+      message: {
+        id: Number(info.lastInsertRowid),
+        channel,
+        channelKey,
+        senderId: userRow.id,
+        recipientId,
+        senderUsername: userRow.username,
+        senderName: userRow.display_name,
+        senderChar,
+        body: mod.cleanText,
+        createdAt: now,
+      },
+    });
   });
 
   // Clean error handler so CORS/JSON issues never leak stack traces

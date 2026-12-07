@@ -166,7 +166,7 @@ export function PathPage({
       </div>
 
       {/* True Duolingo-Caliber Winding SVG Road + Chests + Popover Map */}
-      <div className="space-y-10">
+      <div className="grid items-start gap-6 xl:grid-cols-2">
         {units.map((unit) => {
           const displayNum = unit.id > 100 ? unit.id % 100 : unit.id;
           const isTestedOut = progress.testedOutUnits.includes(unit.id);

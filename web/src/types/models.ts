@@ -294,7 +294,8 @@ export interface MultiplayerRoomState {
 }
 
 export type ArcadeGameId =
-  | 'snow_rider_3d'
+  | 'deep_reef_daily'
+  | 'puffer_party'
   | 'milo_quest'
   | 'math_chess'
   | 'tower_defense'
@@ -302,6 +303,48 @@ export type ArcadeGameId =
   | 'boss_raid'
   | 'gold_rush'
   | 'multiplayer_arena';
+
+export interface ChatMessageItem {
+  id: number;
+  channel: 'lounge' | 'dm';
+  channelKey: string;
+  senderId: number;
+  recipientId: number | null;
+  senderUsername: string;
+  senderName: string;
+  senderChar: string;
+  body: string;
+  createdAt: number;
+}
+
+export interface PufferRoomSummary {
+  code: string;
+  hostName: string;
+  status: 'waiting' | 'playing' | 'finished';
+  isPublic: boolean;
+  playerCount: number;
+}
+
+export interface PufferRoomState {
+  code: string;
+  hostUserId: number;
+  isPublic: boolean;
+  status: 'waiting' | 'playing' | 'finished';
+  roundIndex: number;
+  passCount: number;
+  activeUserId: number;
+  fuseEndsAt: number;
+  usedAnswers: string[];
+  winnerUserId: number | null;
+  lastEvent: string;
+  players: {
+    userId: number;
+    displayName: string;
+    fishId: string;
+    lives: number;
+    rarityMeter: number;
+  }[];
+}
 
 export interface ChessRoomSummary {
   code: string;
@@ -378,10 +421,10 @@ export interface ArcadeOverview {
   onlineCount: number;
   boss: BossRaidState;
   goldRush: GoldRushState;
-  snowSlope: SnowSlopeState;
   publicRooms: MultiplayerRoomSummary[];
   chessRooms?: ChessRoomSummary[];
   duelRooms?: DuelRoomSummary[];
+  pufferRooms?: PufferRoomSummary[];
 }
 
 export interface BadgeSpec {
@@ -443,6 +486,6 @@ export interface UserProgressSnapshot {
   ownedItems: string[];
   equippedThemeId: string;
   equippedCharacterId: string;
-  equippedSledId: string;
+  equippedFishId: string;
   claimedChestIds: string[];
 }

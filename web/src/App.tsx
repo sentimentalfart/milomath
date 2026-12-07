@@ -4,17 +4,20 @@ import {
   Clock,
   Cloud,
   Compass,
+  Download,
   Dumbbell,
   Flame,
   Gamepad2,
   Gem,
   Luggage,
+  Menu,
   School,
   Settings,
   Shield,
   ShoppingBag,
   Snowflake,
   Trophy,
+  X,
 } from 'lucide-react';
 import { AuthOnboarding } from './components/AuthOnboarding';
 import { LessonPlayer, type ActivePlayerSession } from './components/LessonPlayer';
@@ -83,8 +86,9 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<TabId>('path');
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [arcadeInitialMode, setArcadeInitialMode] = useState<
-    'hub' | 'snow_rider' | 'milo_quest' | 'math_chess' | 'tower_defense' | 'multiplayer'
+    'hub' | 'deep_reef' | 'milo_quest' | 'math_chess' | 'tower_defense' | 'multiplayer'
   >('hub');
   const [activeSession, setActiveSession] = useState<ActivePlayerSession | null>(null);
 
@@ -399,6 +403,60 @@ export function App() {
     return true;
   }, [progress.streakFreezes, progress.gems, mutateProgress]);
 
+  const handlePurchaseShopItem = useCallback(
+    async (itemId: string) => {
+      if (authToken && !isDemoMode && cloudConfigured) {
+        const updated = await purchaseShopItem(authToken, itemId);
+        const saved = saveProgressToVault(updated);
+        setRealProgress(saved);
+        return;
+      }
+      const item = getShopItem(itemId);
+      if (!item) throw new Error('Item not found.');
+      if (progress.gems < item.cost) {
+        throw new Error(`Need ${item.cost} Gems (you have ${progress.gems}).`);
+      }
+      mutateProgress((p) => {
+        if (item.category === 'powerup' && item.id === 'streak_freeze') {
+          if (p.streakFreezes >= 2) return p;
+          return {
+            ...p,
+            gems: p.gems - item.cost,
+            streakFreezes: p.streakFreezes + 1,
+          };
+        }
+        if (p.ownedItems.includes(item.id) || p.gems < item.cost) return p;
+        return {
+          ...p,
+          gems: p.gems - item.cost,
+          ownedItems: [...p.ownedItems, item.id],
+          equippedThemeId: item.category === 'theme' ? item.id : p.equippedThemeId,
+          equippedCharacterId: item.category === 'character' ? item.id : p.equippedCharacterId,
+          equippedFishId: item.category === 'fish' ? item.id : p.equippedFishId,
+        };
+      });
+    },
+    [authToken, isDemoMode, cloudConfigured, progress.gems, mutateProgress]
+  );
+
+  const handleEquipShopItem = useCallback(
+    async (category: 'theme' | 'character' | 'fish', itemId: string) => {
+      if (authToken && !isDemoMode && cloudConfigured) {
+        const updated = await equipShopItem(authToken, category, itemId);
+        const saved = saveProgressToVault(updated);
+        setRealProgress(saved);
+        return;
+      }
+      mutateProgress((p) => ({
+        ...p,
+        equippedThemeId: category === 'theme' ? itemId : p.equippedThemeId,
+        equippedCharacterId: category === 'character' ? itemId : p.equippedCharacterId,
+        equippedFishId: category === 'fish' ? itemId : p.equippedFishId,
+      }));
+    },
+    [authToken, isDemoMode, cloudConfigured, mutateProgress]
+  );
+
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--milo-bg)]">
@@ -463,7 +521,7 @@ export function App() {
     { id: 'practice', label: 'Practice', Icon: Dumbbell },
     { id: 'arcade', label: 'Arcade', Icon: Gamepad2 },
     { id: 'tests', label: 'Tests', Icon: ClipboardCheck },
-    { id: 'leagues', label: 'Leagues', Icon: Trophy },
+    { id: 'leagues', label: 'Social & Chat', Icon: Trophy },
     { id: 'shop', label: 'Shop', Icon: ShoppingBag },
     { id: 'settings', label: 'Settings', Icon: Settings },
   ];
@@ -536,7 +594,7 @@ export function App() {
         />
       )}
 
-      <div className="mx-auto flex max-w-6xl">
+      <div className="flex min-h-screen w-full">
         {/* Desktop Sidebar */}
         <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-[var(--milo-border)] bg-[var(--milo-surface)] p-4 md:flex">
           <div className="flex items-center gap-2.5 px-2 py-2">
@@ -587,9 +645,9 @@ export function App() {
         </aside>
 
         {/* Main Column */}
-        <div className="min-w-0 flex-1 pb-24 md:pb-10">
+        <div className="flex min-w-0 flex-1 flex-col pb-24 md:pb-10">
           <header className="sticky top-0 z-30 border-b border-[var(--milo-border)] bg-[var(--milo-surface)]/95 backdrop-blur-md">
-            <div className="flex items-center justify-between gap-2 overflow-x-auto px-4 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 lg:px-8">
               <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
@@ -650,7 +708,7 @@ export function App() {
             </div>
           </header>
 
-          <main className="mx-auto max-w-4xl p-4 sm:p-6">
+          <main className="w-full min-w-0 flex-1 px-4 py-5 sm:px-6 lg:px-8">
             {activeSession ? (
               <LessonPlayer
                 session={activeSession}
@@ -767,6 +825,8 @@ export function App() {
                         return { ...p, gems: p.gems - amount };
                       });
                     }}
+                    onPurchaseSkin={handlePurchaseShopItem}
+                    onEquipSkin={(itemId) => handleEquipShopItem('fish', itemId)}
                   />
                 )}
 
@@ -861,7 +921,9 @@ export function App() {
                 {tab === 'leagues' && (
                   <LeaguesPage
                     progress={progress}
+                    currentUserId={currentUserId}
                     authToken={isDemoMode ? null : authToken}
+                    realtime={realtime}
                     onJumpToMultiplayer={() => {
                       setArcadeInitialMode('multiplayer');
                       setTab('arcade');
@@ -874,54 +936,8 @@ export function App() {
                     progress={progress}
                     isSignedIn={Boolean(authToken)}
                     isDemoMode={isDemoMode}
-                    onPurchaseItem={async (itemId) => {
-                      if (authToken && !isDemoMode && cloudConfigured) {
-                        const updated = await purchaseShopItem(authToken, itemId);
-                        const saved = saveProgressToVault(updated);
-                        setRealProgress(saved);
-                        return;
-                      }
-                      const item = getShopItem(itemId);
-                      if (!item) throw new Error('Item not found.');
-                      if (progress.gems < item.cost) {
-                        throw new Error(`Need ${item.cost} Gems (you have ${progress.gems}).`);
-                      }
-                      mutateProgress((p) => {
-                        if (item.category === 'powerup' && item.id === 'streak_freeze') {
-                          if (p.streakFreezes >= 2) return p;
-                          return {
-                            ...p,
-                            gems: p.gems - item.cost,
-                            streakFreezes: p.streakFreezes + 1,
-                          };
-                        }
-                        if (p.ownedItems.includes(item.id) || p.gems < item.cost) return p;
-                        return {
-                          ...p,
-                          gems: p.gems - item.cost,
-                          ownedItems: [...p.ownedItems, item.id],
-                          equippedThemeId: item.category === 'theme' ? item.id : p.equippedThemeId,
-                          equippedCharacterId:
-                            item.category === 'character' ? item.id : p.equippedCharacterId,
-                          equippedSledId: item.category === 'sled' ? item.id : p.equippedSledId,
-                        };
-                      });
-                    }}
-                    onEquipItem={async (category, itemId) => {
-                      if (authToken && !isDemoMode && cloudConfigured) {
-                        const updated = await equipShopItem(authToken, category, itemId);
-                        const saved = saveProgressToVault(updated);
-                        setRealProgress(saved);
-                        return;
-                      }
-                      mutateProgress((p) => ({
-                        ...p,
-                        equippedThemeId: category === 'theme' ? itemId : p.equippedThemeId,
-                        equippedCharacterId:
-                          category === 'character' ? itemId : p.equippedCharacterId,
-                        equippedSledId: category === 'sled' ? itemId : p.equippedSledId,
-                      }));
-                    }}
+                    onPurchaseItem={handlePurchaseShopItem}
+                    onEquipItem={handleEquipShopItem}
                   />
                 )}
 
@@ -1000,20 +1016,132 @@ export function App() {
         </div>
       </div>
 
-      {/* Mobile Bottom Nav */}
+      {/* Mobile More Drawer Sheet */}
+      {!activeSession && mobileMoreOpen && (
+        <div
+          className="fixed inset-0 z-40 flex items-end bg-black/65 backdrop-blur-xs md:hidden"
+          onClick={() => setMobileMoreOpen(false)}
+        >
+          <div
+            className="w-full space-y-3 rounded-t-3xl border-t border-[var(--milo-border)] bg-[var(--milo-surface)] p-5 pb-24 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-black">All MiloMath Features</span>
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen(false)}
+                className="rounded-xl border border-[var(--milo-border)] p-1.5 text-[var(--milo-text-secondary)]"
+                aria-label="Close menu"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              {(
+                [
+                  ['practice', 'Practice Studio', Dumbbell],
+                  ['tests', 'Tests & Placement', ClipboardCheck],
+                  ['settings', 'Settings & Profile', Settings],
+                ] as const
+              ).map(([targetTab, label, Icon]) => (
+                <button
+                  key={targetTab}
+                  type="button"
+                  onClick={() => {
+                    setTab(targetTab);
+                    setMobileMoreOpen(false);
+                  }}
+                  className={`flex items-center gap-2 rounded-2xl border p-3 text-left text-xs font-extrabold ${
+                    tab === targetTab
+                      ? 'border-[#2563EB] bg-[#2563EB]/20 text-[#93C5FD]'
+                      : 'border-[var(--milo-border)] bg-[var(--milo-surface-elevated)]'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0 text-[#38BDF8]" />
+                  {label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  setShowCourseModal(true);
+                }}
+                className="flex items-center gap-2 rounded-2xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] p-3 text-left text-xs font-extrabold"
+              >
+                <School className="h-4 w-4 shrink-0 text-blue-400" />
+                Course &amp; School
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  setShowStreakModal(true);
+                }}
+                className="flex items-center gap-2 rounded-2xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] p-3 text-left text-xs font-extrabold"
+              >
+                <Flame className="h-4 w-4 shrink-0 text-orange-400" />
+                Streak Vault
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMoreOpen(false);
+                  setShowCountdownModal(true);
+                }}
+                className="flex items-center gap-2 rounded-2xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] p-3 text-left text-xs font-extrabold"
+              >
+                <Clock className="h-4 w-4 shrink-0 text-amber-400" />
+                Exam Countdown
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setMobileMoreOpen(false);
+                  if (deferredInstallPrompt) {
+                    await deferredInstallPrompt.prompt();
+                    const res = await deferredInstallPrompt.userChoice;
+                    if (res.outcome === 'accepted') {
+                      setIsInstalledPwa(true);
+                      setDeferredInstallPrompt(null);
+                    }
+                  } else {
+                    setTab('settings');
+                  }
+                }}
+                className="col-span-2 flex items-center justify-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-3 text-xs font-extrabold text-emerald-300"
+              >
+                <Download className="h-4 w-4 shrink-0" />
+                {isInstalledPwa ? 'App Installed' : 'Install MiloMath as App'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Bottom Nav (Spacious 5-Button Bar + More Drawer) */}
       {!activeSession && (
-        <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around overflow-x-auto border-t border-[var(--milo-border)] bg-[var(--milo-surface)]/95 px-1 py-1.5 backdrop-blur-md md:hidden">
-          {navItems.map(({ id, label, Icon }) => {
-            const active = tab === id;
+        <nav className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-[var(--milo-border)] bg-[var(--milo-surface)]/95 px-1 py-1.5 backdrop-blur-md md:hidden">
+          {(
+            [
+              { id: 'path', label: 'Path', Icon: Compass },
+              { id: 'arcade', label: 'Arcade', Icon: Gamepad2 },
+              { id: 'leagues', label: 'Social', Icon: Trophy },
+              { id: 'shop', label: 'Shop', Icon: ShoppingBag },
+            ] as const
+          ).map(({ id, label, Icon }) => {
+            const active = tab === id && !mobileMoreOpen;
             return (
               <button
                 key={id}
                 type="button"
                 onClick={() => {
                   if (id === 'arcade') setArcadeInitialMode('hub');
+                  setMobileMoreOpen(false);
                   setTab(id);
                 }}
-                className={`flex shrink-0 flex-col items-center gap-0.5 rounded-xl px-2 py-1 text-[10px] font-extrabold ${
+                className={`flex flex-col items-center gap-0.5 rounded-xl py-1 text-[10px] font-extrabold ${
                   active ? 'text-[#38BDF8]' : 'text-[var(--milo-text-muted)]'
                 }`}
               >
@@ -1022,6 +1150,18 @@ export function App() {
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setMobileMoreOpen((o) => !o)}
+            className={`flex flex-col items-center gap-0.5 rounded-xl py-1 text-[10px] font-extrabold ${
+              mobileMoreOpen || tab === 'practice' || tab === 'tests' || tab === 'settings'
+                ? 'text-[#38BDF8]'
+                : 'text-[var(--milo-text-muted)]'
+            }`}
+          >
+            {mobileMoreOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            More
+          </button>
         </nav>
       )}
     </div>

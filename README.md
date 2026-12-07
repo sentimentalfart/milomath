@@ -8,13 +8,14 @@ Adaptive math learning platform covering **19 complete math courses** from Kinde
 - **Dynamic Procedural Questions**: Freshly generated problem variations and shuffled choices mean answers can't just be memorized across retries.
 - **Teach-First Examples & Show Me How**: Every lesson pairs Watch-First step-by-step worked examples with hints, a collapsible Scientific Calculator (auto-locked on no-calculator fluency skills), an interactive Scratchpad, and direct IXL practice links.
 - **Real Online Accounts, Friends & Competitive Leagues**: Add classmates as friends, send requests, and compete in Global or Friends weekly leagues built to scale cleanly from 2 to unlimited players with live online status.
-- **Gem Shop, Unlockable Themes, Characters & 3D Sleds**: Earn Gems from lessons, Path treasure chests, and games to unlock studio themes, Milo character skins, Streak Freeze Shields, and custom sleds.
+- **Gem Shop, Unlockable Themes, Characters & Reef Fish Skins**: Earn Gems from lessons, Path treasure chests, and games to unlock studio themes, Milo character skins, Streak Freeze Shields, and custom Reef Fish Skins.
 - **AAA Game Studio (5 Flagship Modes + Gems In-Game)**:
-  - **Snow Rider 3D** (Three.js alpine slope, rolling snowballs, snowmen, chasm plank bridges, ski jump Air Tricks, Gift Magnet / Frost Shield / Turbo Wax Gem power-ups, and 5-question Math Revive on crash).
+  - **Deep Reef Trivia (Daily Dive & Puffer Party)** (original bioluminescent ocean trivia & math fusion: dive deeper by finding common, uncommon, and abyssal answers, play Puffer Party live with friends or Fish Bots with Math Defuse turbo rounds, and unlock custom Fish Skins).
   - **Milo Quest: Spell Arena** (Prodigy-style animated 2D Canvas spell combat across Adventure Quests, 24/7 World Boss Raids, and 1v1 Friend Duels, with summonable Gem Battle Pets & Elixirs).
   - **Online Math Chess** (powered by `chess.js` with friend tables, Milo Bot AI, crisp Staunton SVGs, an Equation Power Lock every 3 turns, and Gem Tactical Hints).
   - **Bastion Math Tower Defense** (strategy TD with 4 upgradeable towers, Math Supply Drops, Gem Freeze Novas & Overcharge, and 5-question Math Revive).
   - **Turbo Math Grand Prix** (live online multiplayer & AI highway racing with Nitro streaks and Gem boosters).
+- **Friendly Moderated Chat**: Chat live with classmates in the Study Lounge or private friend DMs with automatic server-side filtering against profanity, bullying, personal info, and web links.
 - **Installable Web App (PWA)**: One-tap **Install MiloMath as an App** inside Settings for fullscreen launch on desktop, Chromebook, or mobile.
 
 ## Web Development (`web/`)

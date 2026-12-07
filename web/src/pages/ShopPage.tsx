@@ -1,13 +1,14 @@
 import { useState } from 'react';
-import { Check, Gem, Palette, Shield, Sparkles, Snowflake, User } from 'lucide-react';
+import { Check, Fish, Gem, Palette, Shield, Sparkles, User } from 'lucide-react';
 import { SHOP_CATALOG, type ShopCategory } from '../engine/shopCatalog';
 import { CHARACTER_FRAMES, miloImgUrl } from '../components/MiloAvatar';
+import { FishAvatarSvg } from '../components/games/DeepReefGame';
 import type { UserProgressSnapshot } from '../types/models';
 
 const CATEGORY_TABS: { id: ShopCategory; label: string; Icon: typeof Palette }[] = [
   { id: 'theme', label: 'Themes', Icon: Palette },
   { id: 'character', label: 'Characters', Icon: User },
-  { id: 'sled', label: '3D Sleds', Icon: Snowflake },
+  { id: 'fish', label: 'Fish Skins', Icon: Fish },
   { id: 'powerup', label: 'Power-Ups', Icon: Shield },
 ];
 
@@ -22,7 +23,7 @@ export function ShopPage({
   isSignedIn: boolean;
   isDemoMode: boolean;
   onPurchaseItem: (itemId: string) => Promise<void>;
-  onEquipItem: (category: 'theme' | 'character' | 'sled', itemId: string) => Promise<void>;
+  onEquipItem: (category: 'theme' | 'character' | 'fish', itemId: string) => Promise<void>;
 }) {
   const [category, setCategory] = useState<ShopCategory>('theme');
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -33,7 +34,7 @@ export function ShopPage({
   const isEquipped = (itemId: string, cat: ShopCategory) => {
     if (cat === 'theme') return progress.equippedThemeId === itemId;
     if (cat === 'character') return progress.equippedCharacterId === itemId;
-    if (cat === 'sled') return progress.equippedSledId === itemId;
+    if (cat === 'fish') return progress.equippedFishId === itemId;
     return false;
   };
 
@@ -53,7 +54,7 @@ export function ShopPage({
     }
   };
 
-  const handleEquip = async (cat: 'theme' | 'character' | 'sled', itemId: string, name: string) => {
+  const handleEquip = async (cat: 'theme' | 'character' | 'fish', itemId: string, name: string) => {
     setBusyId(itemId);
     setNotice(null);
     try {
@@ -166,6 +167,10 @@ export function ShopPage({
                       </span>
                     )}
                   </div>
+                ) : item.category === 'fish' ? (
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-cyan-500/40 bg-cyan-950/60">
+                    <FishAvatarSvg fishId={item.id} size={44} />
+                  </div>
                 ) : (
                   <div
                     className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border-2 border-white/20 shadow-inner"
@@ -173,9 +178,7 @@ export function ShopPage({
                       background: `linear-gradient(135deg, ${item.previewPrimary}, ${item.previewSecondary})`,
                     }}
                   >
-                    {item.category === 'sled' ? (
-                      <Snowflake className="h-6 w-6 text-white drop-shadow" />
-                    ) : item.category === 'powerup' ? (
+                    {item.category === 'powerup' ? (
                       <Shield className="h-6 w-6 text-white drop-shadow" />
                     ) : (
                       <Palette className="h-6 w-6 text-white drop-shadow" />
@@ -234,7 +237,7 @@ export function ShopPage({
                     disabled={busyId === item.id}
                     onClick={() =>
                       handleEquip(
-                        item.category as 'theme' | 'character' | 'sled',
+                        item.category as 'theme' | 'character' | 'fish',
                         item.id,
                         item.name
                       )

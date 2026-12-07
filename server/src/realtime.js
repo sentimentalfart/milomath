@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { Chess } from 'chess.js';
 import { WebSocketServer } from 'ws';
 import { verifyAuthToken } from './auth.js';
+import { moderateChatMessage } from './moderation.js';
 
 const BOSS_ROSTER = [
   { name: 'Glacier Golem', emoji: '🧊', motto: 'Crack the ice with crisp mental math!' },
@@ -51,7 +52,7 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
   const rooms = new Map(); // code -> room object
   const chessRooms = new Map(); // code -> chess room
   const duelRooms = new Map(); // code -> 1v1 wizard duel room
-  const activeRiders = new Map(); // userId -> { userId, displayName, distance, sledId, updatedAt }
+  const pufferRooms = new Map(); // code -> Puffer Party room
 
   let bossLevel = 1;
   let bossDefeatedCount = 0;
@@ -96,7 +97,7 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
       displayName: row.display_name,
       gradeLevel: row.grade_level,
       characterId: prog?.equippedCharacterId || 'milo_classic',
-      sledId: prog?.equippedSledId || 'sled_classic',
+      fishId: prog?.equippedFishId || 'fish_clown',
     };
   }
 
@@ -199,6 +200,38 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
     return out.slice(0, 20);
   }
 
+  function serializePufferList() {
+    const out = [];
+    for (const r of pufferRooms.values()) {
+      if (!r.isPublic && r.status === 'waiting') continue;
+      out.push({
+        code: r.code,
+        hostName: r.players[0]?.displayName || 'Diver',
+        status: r.status,
+        isPublic: r.isPublic,
+        playerCount: r.players.length,
+      });
+    }
+    return out.slice(0, 20);
+  }
+
+  function serializePufferRoom(r) {
+    return {
+      code: r.code,
+      hostUserId: r.hostUserId,
+      isPublic: r.isPublic,
+      status: r.status,
+      roundIndex: r.roundIndex,
+      passCount: r.passCount,
+      activeUserId: r.activeUserId,
+      fuseEndsAt: r.fuseEndsAt,
+      usedAnswers: r.usedAnswers.slice(-30),
+      winnerUserId: r.winnerUserId,
+      lastEvent: r.lastEvent,
+      players: r.players,
+    };
+  }
+
   function serializeDuelRoom(r) {
     return {
       code: r.code,
@@ -240,29 +273,6 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
       secondsRemaining: Math.max(0, Math.ceil((goldEndsAt - now) / 1000)),
       leaderboard,
       lastWinners: goldWinners.slice(0, 3),
-    };
-  }
-
-  function serializeSnowSlope() {
-    const now = Date.now();
-    for (const [uid, rider] of activeRiders.entries()) {
-      if (now - rider.updatedAt > 20_000) {
-        activeRiders.delete(uid);
-      }
-    }
-    const topScores = db
-      .prepare(
-        `SELECT u.id AS userId, u.username, u.display_name AS displayName, gs.best_score AS bestScore, gs.total_runs AS totalRuns
-         FROM game_scores gs
-         JOIN users u ON u.id = gs.user_id
-         WHERE gs.game_id = 'snow_rider_3d'
-         ORDER BY gs.best_score DESC
-         LIMIT 10`
-      )
-      .all();
-    return {
-      activeRiders: Array.from(activeRiders.values()).sort((a, b) => b.distance - a.distance),
-      topScores,
     };
   }
 
@@ -316,10 +326,10 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
       onlineCount: socketsByUser.size,
       boss: serializeBoss(),
       goldRush: serializeGoldRush(),
-      snowSlope: serializeSnowSlope(),
       publicRooms: serializePublicRooms(),
       chessRooms: serializeChessList(),
       duelRooms: serializeDuelList(),
+      pufferRooms: serializePufferList(),
     };
   }
 
@@ -359,6 +369,11 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
     for (const [code, dr] of duelRooms.entries()) {
       if (now - dr.updatedAt > ROOM_IDLE_TTL_MS * 2) {
         duelRooms.delete(code);
+      }
+    }
+    for (const [code, pr] of pufferRooms.entries()) {
+      if (now - pr.updatedAt > ROOM_IDLE_TTL_MS) {
+        pufferRooms.delete(code);
       }
     }
   }, 3000);
@@ -495,25 +510,6 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
             entry.characterId = freshProfile.characterId;
             goldScores.set(freshProfile.userId, entry);
             broadcastAll({ type: 'goldrush:state', goldRush: serializeGoldRush() });
-            break;
-          }
-
-          case 'snow:progress': {
-            const dist = Math.min(500_000, Math.max(0, Math.round(Number(msg.distance) || 0)));
-            activeRiders.set(freshProfile.userId, {
-              userId: freshProfile.userId,
-              displayName: freshProfile.displayName,
-              distance: dist,
-              sledId: freshProfile.sledId,
-              updatedAt: now,
-            });
-            broadcastAll({ type: 'snow:state', snowSlope: serializeSnowSlope() });
-            break;
-          }
-
-          case 'snow:leave': {
-            activeRiders.delete(freshProfile.userId);
-            broadcastAll({ type: 'snow:state', snowSlope: serializeSnowSlope() });
             break;
           }
 
@@ -969,6 +965,258 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
             break;
           }
 
+          // ------------------------------------------------------------------
+          // Deep Reef Online Puffer Party Rooms
+          // ------------------------------------------------------------------
+          case 'puffer:list': {
+            sendToSocket(ws, { type: 'puffer:list', rooms: serializePufferList() });
+            break;
+          }
+
+          case 'puffer:create': {
+            const code = generateRoomCode(pufferRooms);
+            const room = {
+              code,
+              hostUserId: freshProfile.userId,
+              isPublic: msg.isPublic !== false,
+              status: 'waiting',
+              roundIndex: 0,
+              passCount: 0,
+              activeUserId: freshProfile.userId,
+              fuseEndsAt: now + 18_000,
+              usedAnswers: [],
+              winnerUserId: null,
+              lastEvent: `${freshProfile.displayName} opened a Reef Puffer Party!`,
+              updatedAt: now,
+              players: [
+                {
+                  userId: freshProfile.userId,
+                  displayName: freshProfile.displayName,
+                  fishId: freshProfile.fishId,
+                  lives: 3,
+                  rarityMeter: 0,
+                },
+              ],
+            };
+            pufferRooms.set(code, room);
+            ws.currentPufferCode = code;
+            sendToSocket(ws, { type: 'puffer:state', room: serializePufferRoom(room) });
+            broadcastAll({ type: 'puffer:list', rooms: serializePufferList() });
+            break;
+          }
+
+          case 'puffer:join': {
+            const code = String(msg.code || '').trim().toUpperCase();
+            const room = pufferRooms.get(code);
+            if (!room) {
+              sendToSocket(ws, { type: 'puffer:error', error: `Party ${code} not found.` });
+              return;
+            }
+            if (!room.players.some((p) => p.userId === freshProfile.userId)) {
+              if (room.players.length >= 8) {
+                sendToSocket(ws, { type: 'puffer:error', error: 'Reef party is full (max 8).' });
+                return;
+              }
+              room.players.push({
+                userId: freshProfile.userId,
+                displayName: freshProfile.displayName,
+                fishId: freshProfile.fishId,
+                lives: 3,
+                rarityMeter: 0,
+              });
+              room.lastEvent = `${freshProfile.displayName} swam into the reef!`;
+            }
+            room.updatedAt = now;
+            ws.currentPufferCode = code;
+            broadcastUsers(
+              room.players.map((p) => p.userId),
+              { type: 'puffer:state', room: serializePufferRoom(room) }
+            );
+            broadcastAll({ type: 'puffer:list', rooms: serializePufferList() });
+            break;
+          }
+
+          case 'puffer:start': {
+            const code = String(msg.code || ws.currentPufferCode || '').trim().toUpperCase();
+            const room = pufferRooms.get(code);
+            if (!room || room.hostUserId !== freshProfile.userId) return;
+            room.status = 'playing';
+            room.roundIndex = 0;
+            room.passCount = 0;
+            room.usedAnswers = [];
+            room.winnerUserId = null;
+            room.players.forEach((p) => {
+              p.lives = 3;
+              p.rarityMeter = 0;
+            });
+            room.activeUserId = room.players[0]?.userId || freshProfile.userId;
+            room.fuseEndsAt = now + 16_000;
+            room.lastEvent = 'Puffer Party started! Pass the puffer before it pops!';
+            room.updatedAt = now;
+            broadcastUsers(
+              room.players.map((p) => p.userId),
+              { type: 'puffer:state', room: serializePufferRoom(room) }
+            );
+            broadcastAll({ type: 'puffer:list', rooms: serializePufferList() });
+            break;
+          }
+
+          case 'puffer:pass': {
+            const code = String(msg.code || ws.currentPufferCode || '').trim().toUpperCase();
+            const room = pufferRooms.get(code);
+            if (!room || room.status !== 'playing' || room.activeUserId !== freshProfile.userId) return;
+            const player = room.players.find((p) => p.userId === freshProfile.userId);
+            if (!player) return;
+
+            const ans = String(msg.answerText || '').trim().slice(0, 48);
+            const meterGain = Math.min(60, Math.max(15, Number(msg.meterGain) || 25));
+            if (ans && !msg.isMathPass) {
+              room.usedAnswers.push(ans.toLowerCase());
+            }
+            player.rarityMeter += meterGain;
+            if (player.rarityMeter >= 100 && player.lives < 4) {
+              player.rarityMeter -= 100;
+              player.lives += 1;
+            }
+            room.passCount += 1;
+            if (room.passCount % room.players.length === 0) {
+              room.roundIndex += 1;
+              room.usedAnswers = [];
+            }
+
+            const alive = room.players.filter((p) => p.lives > 0);
+            const currIdx = alive.findIndex((p) => p.userId === freshProfile.userId);
+            const nextPlayer = alive[(currIdx + 1) % alive.length] || alive[0];
+            room.activeUserId = nextPlayer.userId;
+            const fuseDuration = Math.max(8000, 16000 - room.passCount * 350);
+            room.fuseEndsAt = now + fuseDuration;
+            room.lastEvent = `${freshProfile.displayName} passed "${ans || 'Math Defuse'}" -> ${nextPlayer.displayName}!`;
+            room.updatedAt = now;
+            broadcastUsers(
+              room.players.map((p) => p.userId),
+              { type: 'puffer:state', room: serializePufferRoom(room) }
+            );
+            break;
+          }
+
+          case 'puffer:pop': {
+            const code = String(msg.code || ws.currentPufferCode || '').trim().toUpperCase();
+            const room = pufferRooms.get(code);
+            if (!room || room.status !== 'playing') return;
+            if (now < room.fuseEndsAt - 800) return;
+            const holder = room.players.find((p) => p.userId === room.activeUserId);
+            if (!holder) return;
+            holder.lives = Math.max(0, holder.lives - 1);
+            const alive = room.players.filter((p) => p.lives > 0);
+            if (alive.length <= 1 && room.players.length > 1) {
+              room.status = 'finished';
+              room.winnerUserId = alive[0]?.userId || null;
+              room.lastEvent = `💥 POP! ${alive[0]?.displayName || 'Diver'} wins Puffer Party!`;
+            } else if (alive.length === 0) {
+              room.status = 'finished';
+              room.lastEvent = '💥 Puffer popped! Dive complete!';
+            } else {
+              const nextPlayer = alive[Math.floor(Math.random() * alive.length)];
+              room.activeUserId = nextPlayer.userId;
+              room.fuseEndsAt = now + 15_000;
+              room.roundIndex += 1;
+              room.usedAnswers = [];
+              room.lastEvent = `💥 POP on ${holder.displayName}! New prompt -> ${nextPlayer.displayName}!`;
+            }
+            room.updatedAt = now;
+            broadcastUsers(
+              room.players.map((p) => p.userId),
+              { type: 'puffer:state', room: serializePufferRoom(room) }
+            );
+            break;
+          }
+
+          case 'puffer:leave': {
+            const code = String(msg.code || ws.currentPufferCode || '').trim().toUpperCase();
+            ws.currentPufferCode = null;
+            if (code && pufferRooms.has(code)) {
+              const r = pufferRooms.get(code);
+              if (r.status === 'waiting' && r.hostUserId === freshProfile.userId) {
+                pufferRooms.delete(code);
+              }
+              broadcastAll({ type: 'puffer:list', rooms: serializePufferList() });
+            }
+            break;
+          }
+
+          // ------------------------------------------------------------------
+          // Moderated Friendly Chat (Lounge + Friend Direct Messages)
+          // ------------------------------------------------------------------
+          case 'chat:send': {
+            if (ws.lastChatAt && now - ws.lastChatAt < 1100) {
+              sendToSocket(ws, {
+                type: 'chat:blocked',
+                reason: 'Slow down a moment before sending another message.',
+              });
+              return;
+            }
+            ws.lastChatAt = now;
+            const mod = moderateChatMessage(msg.text);
+            if (!mod.ok) {
+              sendToSocket(ws, { type: 'chat:blocked', reason: mod.reason });
+              return;
+            }
+
+            const channel = msg.channel === 'dm' ? 'dm' : 'lounge';
+            let recipientId = null;
+            let channelKey = 'lounge';
+            if (channel === 'dm') {
+              recipientId = Number(msg.friendUserId);
+              if (!Number.isInteger(recipientId) || recipientId <= 0) return;
+              const isFriend = db
+                .prepare(
+                  `SELECT id FROM friendships
+                   WHERE status = 'accepted' AND ((requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?))`
+                )
+                .get(freshProfile.userId, recipientId, recipientId, freshProfile.userId);
+              if (!isFriend) {
+                sendToSocket(ws, {
+                  type: 'chat:blocked',
+                  reason: 'You can only send Direct Messages to accepted friends.',
+                });
+                return;
+              }
+              const low = Math.min(freshProfile.userId, recipientId);
+              const high = Math.max(freshProfile.userId, recipientId);
+              channelKey = `dm_${low}_${high}`;
+            }
+
+            const info = db
+              .prepare(
+                `INSERT INTO chat_messages (channel_key, sender_id, recipient_id, body, created_at)
+                 VALUES (?, ?, ?, ?, ?)`
+              )
+              .run(channelKey, freshProfile.userId, recipientId, mod.cleanText, now);
+
+            const outgoingMsg = {
+              id: Number(info.lastInsertRowid),
+              channel,
+              channelKey,
+              senderId: freshProfile.userId,
+              recipientId,
+              senderUsername: freshProfile.username,
+              senderName: freshProfile.displayName,
+              senderChar: freshProfile.characterId,
+              body: mod.cleanText,
+              createdAt: now,
+            };
+
+            if (channel === 'dm') {
+              broadcastUsers([freshProfile.userId, recipientId], {
+                type: 'chat:message',
+                message: outgoingMsg,
+              });
+            } else {
+              broadcastAll({ type: 'chat:message', message: outgoingMsg });
+            }
+            break;
+          }
+
           default:
             break;
         }
@@ -980,7 +1228,6 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
           userSet.delete(ws);
           if (userSet.size === 0) {
             socketsByUser.delete(profile.userId);
-            activeRiders.delete(profile.userId);
           }
         }
         if (ws.currentRoomCode && rooms.has(ws.currentRoomCode)) {

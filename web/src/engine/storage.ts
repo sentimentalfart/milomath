@@ -48,10 +48,10 @@ export function createDefaultProgressSnapshot(now: Date = new Date()): UserProgr
     dailyGoalMinutes: 10,
     hasCompletedOnboarding: false,
     accountUsername: null,
-    ownedItems: ['midnight_cobalt', 'milo_classic', 'sled_classic'],
+    ownedItems: ['midnight_cobalt', 'milo_classic', 'fish_clown'],
     equippedThemeId: 'midnight_cobalt',
     equippedCharacterId: 'milo_classic',
-    equippedSledId: 'sled_classic',
+    equippedFishId: 'fish_clown',
     claimedChestIds: [],
   };
 }
@@ -154,12 +154,7 @@ export function sanitizeSnapshot(
     accountUsername: typeof raw.accountUsername === 'string' ? raw.accountUsername : null,
     ownedItems: Array.isArray(raw.ownedItems)
       ? Array.from(
-          new Set([
-            'midnight_cobalt',
-            'milo_classic',
-            'sled_classic',
-            ...raw.ownedItems.map(String),
-          ])
+          new Set(['midnight_cobalt', 'milo_classic', 'fish_clown', ...raw.ownedItems.map(String)])
         )
       : [...def.ownedItems],
     equippedThemeId:
@@ -170,10 +165,10 @@ export function sanitizeSnapshot(
       typeof raw.equippedCharacterId === 'string' && raw.equippedCharacterId
         ? raw.equippedCharacterId
         : def.equippedCharacterId,
-    equippedSledId:
-      typeof raw.equippedSledId === 'string' && raw.equippedSledId
-        ? raw.equippedSledId
-        : def.equippedSledId,
+    equippedFishId:
+      typeof raw.equippedFishId === 'string' && raw.equippedFishId
+        ? raw.equippedFishId
+        : def.equippedFishId,
     claimedChestIds: Array.isArray(raw.claimedChestIds)
       ? Array.from(new Set(raw.claimedChestIds.map(String)))
       : [],

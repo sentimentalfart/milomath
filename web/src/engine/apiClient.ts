@@ -2,6 +2,7 @@ import type {
   ArcadeGameId,
   ArcadeOverview,
   BotRival,
+  ChatMessageItem,
   FriendsOverview,
   GameLeaderboardEntry,
   UserAccount,
@@ -241,7 +242,7 @@ export async function purchaseShopItem(
 
 export async function equipShopItem(
   token: string,
-  category: 'theme' | 'character' | 'sled',
+  category: 'theme' | 'character' | 'fish',
   itemId: string
 ): Promise<UserProgressSnapshot> {
   const res = await apiJson<{ progress: UserProgressSnapshot }>('/api/shop/equip', {
@@ -302,4 +303,28 @@ export async function fetchGameLeaderboard(
     { token }
   );
   return Array.isArray(res.entries) ? res.entries : [];
+}
+
+export async function fetchChatMessages(
+  token: string,
+  opts: { channel: 'lounge' } | { channel: 'dm'; friendUserId: number }
+): Promise<ChatMessageItem[]> {
+  const qs =
+    opts.channel === 'dm' ? `channel=dm&friendUserId=${opts.friendUserId}` : 'channel=lounge';
+  const res = await apiJson<{ messages: ChatMessageItem[] }>(`/api/chat/messages?${qs}`, {
+    token,
+  });
+  return Array.isArray(res.messages) ? res.messages : [];
+}
+
+export async function sendChatMessageRest(
+  token: string,
+  payload: { channel: 'lounge' | 'dm'; friendUserId?: number; text: string }
+): Promise<ChatMessageItem> {
+  const res = await apiJson<{ message: ChatMessageItem }>('/api/chat/send', {
+    method: 'POST',
+    token,
+    body: payload,
+  });
+  return res.message;
 }
