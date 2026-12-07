@@ -1,16 +1,18 @@
 {
+  "id": "/milomath/",
   "name": "MiloMath — Adaptive Math Studio",
   "short_name": "MiloMath",
-  "start_url": "./",
+  "start_url": "/milomath/",
+  "scope": "/milomath/",
   "display": "standalone",
   "background_color": "#070B14",
-  "theme_color": "#3B82F6",
+  "theme_color": "#2563EB",
   "icons": [
     {
       "src": "./milo/milo_art_happy.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any"
+      "purpose": "any maskable"
     }
   ]
 }

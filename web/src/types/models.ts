@@ -167,11 +167,138 @@ export interface PaceSummary {
 
 export interface BotRival {
   id: string;
+  userId?: number;
+  username?: string;
   name: string;
   badgeTag: string;
   weeklyXp: number;
+  totalXp?: number;
+  currentStreak?: number;
+  equippedCharacterId?: string;
+  isOnline?: boolean;
+  isFriend?: boolean;
   isUser: boolean;
   personality: string;
+}
+
+export interface FriendProfile {
+  requestId: number;
+  userId: number;
+  username: string;
+  displayName: string;
+  gradeLevel: string;
+  weeklyXp: number;
+  currentStreak: number;
+  characterId: string;
+  isOnline: boolean;
+}
+
+export interface FriendRequestItem {
+  requestId: number;
+  userId: number;
+  username: string;
+  displayName: string;
+  gradeLevel: string;
+  characterId: string;
+}
+
+export interface FriendsOverview {
+  friends: FriendProfile[];
+  incoming: FriendRequestItem[];
+  outgoing: FriendRequestItem[];
+}
+
+export interface UserSearchResult {
+  userId: number;
+  username: string;
+  displayName: string;
+  gradeLevel: string;
+  weeklyXp: number;
+  relation: 'none' | 'friends' | 'incoming' | 'outgoing';
+}
+
+export interface BossRaidState {
+  level: number;
+  name: string;
+  emoji: string;
+  motto: string;
+  maxHp: number;
+  hp: number;
+  defeatedCount: number;
+  recentHits: { id: string; userId: number; displayName: string; damage: number; at: number }[];
+  topContributors: { userId: number; displayName: string; characterId: string; damage: number }[];
+}
+
+export interface GoldRushState {
+  roundId: number;
+  endsAt: number;
+  secondsRemaining: number;
+  leaderboard: {
+    userId: number;
+    username: string;
+    displayName: string;
+    characterId: string;
+    gold: number;
+    revives: number;
+  }[];
+  lastWinners: { userId: number; displayName: string; gold: number }[];
+}
+
+export interface SnowSlopeState {
+  activeRiders: { userId: number; displayName: string; distance: number; sledId: string }[];
+  topScores: {
+    userId: number;
+    username: string;
+    displayName: string;
+    bestScore: number;
+    totalRuns: number;
+  }[];
+}
+
+export interface MultiplayerRoomSummary {
+  code: string;
+  hostUserId: number;
+  hostName: string;
+  courseId: string;
+  topicLabel: string;
+  questionCount: number;
+  isPublic: boolean;
+  status: 'lobby' | 'playing' | 'finished';
+  playerCount: number;
+}
+
+export interface MultiplayerRoomPlayer {
+  userId: number;
+  username: string;
+  displayName: string;
+  characterId: string;
+  answered: number;
+  correct: number;
+  score: number;
+  finished: boolean;
+}
+
+export interface MultiplayerRoomState {
+  code: string;
+  hostUserId: number;
+  hostName: string;
+  courseId: string;
+  topicLabel: string;
+  isPublic: boolean;
+  status: 'lobby' | 'playing' | 'finished';
+  startedAt: number | null;
+  questionCount: number;
+  questions: MathQuestion[];
+  players: MultiplayerRoomPlayer[];
+  reactions: { id: string; displayName: string; reaction: string }[];
+}
+
+export interface ArcadeOverview {
+  onlineCount: number;
+  boss: BossRaidState;
+  goldRush: GoldRushState;
+  snowSlope: SnowSlopeState;
+  publicRooms: MultiplayerRoomSummary[];
 }
 
 export interface BadgeSpec {
@@ -230,4 +357,9 @@ export interface UserProgressSnapshot {
   dailyGoalMinutes?: number;
   hasCompletedOnboarding?: boolean;
   accountUsername?: string | null;
+  ownedItems: string[];
+  equippedThemeId: string;
+  equippedCharacterId: string;
+  equippedSledId: string;
+  claimedChestIds: string[];
 }

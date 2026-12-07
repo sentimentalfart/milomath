@@ -1,3 +1,4 @@
+import http from 'node:http';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -7,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { openDatabase } from './db.js';
 import { getJwtSecret, hashPassword, signAuthToken, verifyAuthToken, verifyPassword } from './auth.js';
+import { DEFAULT_EQUIPPED, SHOP_ITEMS, SHOP_ITEM_MAP } from './shopCatalog.js';
+import { createRealtimeHub } from './realtime.js';
 
 const RegisterSchema = z.object({
   username: z
@@ -41,6 +44,58 @@ const ProgressPutSchema = z.object({
     })
     .optional(),
 });
+
+const FriendRequestSchema = z.object({
+  username: z.string().trim().min(1).max(24),
+});
+
+const FriendRespondSchema = z.object({
+  requestId: z.number().int().positive(),
+  action: z.enum(['accept', 'decline']),
+});
+
+const ShopPurchaseSchema = z.object({
+  itemId: z.string().trim().min(1).max(40),
+});
+
+const ShopEquipSchema = z.object({
+  category: z.enum(['theme', 'character', 'sled']),
+  itemId: z.string().trim().min(1).max(40),
+});
+
+const ArcadeScoreSchema = z.object({
+  gameId: z.enum(['snow_rider_3d', 'boss_raid', 'gold_rush', 'multiplayer_arena']),
+  score: z.number().int().min(0).max(1_000_000),
+  revivesCompleted: z.number().int().min(0).max(50).default(0),
+  earnedXp: z.number().int().min(0).max(250).default(0),
+  earnedGems: z.number().int().min(0).max(60).default(0),
+});
+
+function withDefaultShopFields(prog) {
+  const base = prog && typeof prog === 'object' ? prog : {};
+  const owned = Array.isArray(base.ownedItems) ? base.ownedItems : [];
+  const mergedOwned = Array.from(
+    new Set([
+      DEFAULT_EQUIPPED.themeId,
+      DEFAULT_EQUIPPED.characterId,
+      DEFAULT_EQUIPPED.sledId,
+      ...owned.map(String),
+    ])
+  );
+  const claimed = Array.isArray(base.claimedChestIds)
+    ? Array.from(new Set(base.claimedChestIds.map(String)))
+    : [];
+  return {
+    ...base,
+    gems: base.gems !== undefined ? Math.max(0, Number(base.gems) || 0) : 100,
+    streakFreezes: Math.min(2, Math.max(0, base.streakFreezes ?? 1)),
+    ownedItems: mergedOwned,
+    claimedChestIds: claimed,
+    equippedThemeId: base.equippedThemeId || DEFAULT_EQUIPPED.themeId,
+    equippedCharacterId: base.equippedCharacterId || DEFAULT_EQUIPPED.characterId,
+    equippedSledId: base.equippedSledId || DEFAULT_EQUIPPED.sledId,
+  };
+}
 
 function serializeUser(row) {
   return {
@@ -86,8 +141,24 @@ function mergeProgressNonDestructive(existing, incoming) {
   const incomingTested = Array.isArray(incoming.testedOutUnits) ? incoming.testedOutUnits : [];
   const mergedTested = Array.from(new Set([...existingTested, ...incomingTested]));
 
+  const existingOwned = Array.isArray(existing.ownedItems) ? existing.ownedItems : [];
+  const incomingOwned = Array.isArray(incoming.ownedItems) ? incoming.ownedItems : [];
+  const mergedOwned = Array.from(
+    new Set([
+      DEFAULT_EQUIPPED.themeId,
+      DEFAULT_EQUIPPED.characterId,
+      DEFAULT_EQUIPPED.sledId,
+      ...existingOwned,
+      ...incomingOwned,
+    ])
+  );
+
+  const existingChests = Array.isArray(existing.claimedChestIds) ? existing.claimedChestIds : [];
+  const incomingChests = Array.isArray(incoming.claimedChestIds) ? incoming.claimedChestIds : [];
+  const mergedChests = Array.from(new Set([...existingChests, ...incomingChests]));
+
   const primary = progressRichness(incoming) >= progressRichness(existing) ? incoming : existing;
-  return {
+  return withDefaultShopFields({
     ...primary,
     totalXp: Math.max(Number(existing.totalXp) || 0, Number(incoming.totalXp) || 0),
     weeklyXp: Math.max(Number(existing.weeklyXp) || 0, Number(incoming.weeklyXp) || 0),
@@ -98,8 +169,10 @@ function mergeProgressNonDestructive(existing, incoming) {
     ),
     completedLessonStars: mergedStars,
     testedOutUnits: mergedTested,
+    ownedItems: mergedOwned,
+    claimedChestIds: mergedChests,
     saveRevision: Math.max(Number(existing.saveRevision) || 0, Number(incoming.saveRevision) || 0),
-  };
+  });
 }
 
 export function createApp({ dbPath } = {}) {
@@ -115,6 +188,8 @@ export function createApp({ dbPath } = {}) {
     .map((s) => s.trim())
     .filter(Boolean);
 
+  const realtimeHub = createRealtimeHub({ db, allowedOrigins });
+
   app.use(helmet());
   app.use(
     cors({
@@ -123,7 +198,7 @@ export function createApp({ dbPath } = {}) {
         if (allowedOrigins.includes(origin)) return callback(null, true);
         return callback(new Error('CORS origin not allowed'));
       },
-      methods: ['GET', 'POST', 'PUT', 'OPTIONS'],
+      methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization'],
     })
   );
@@ -184,14 +259,14 @@ export function createApp({ dbPath } = {}) {
 
     const now = Date.now();
     const pwHash = hashPassword(password);
-    const seedProgress = {
+    const seedProgress = withDefaultShopFields({
       ...(initialProgress || {}),
       activeCourseId,
       selectedSchoolId: schoolId,
       displayName,
       gradeLevelLabel: gradeLevel,
       dailyGoalMinutes,
-    };
+    });
 
     const insertTx = db.transaction(() => {
       const info = db
@@ -242,7 +317,7 @@ export function createApp({ dbPath } = {}) {
     const progRow = db
       .prepare('SELECT progress_json FROM user_progress WHERE user_id = ?')
       .get(userRow.id);
-    const progress = progRow ? JSON.parse(progRow.progress_json) : {};
+    const progress = withDefaultShopFields(progRow ? JSON.parse(progRow.progress_json) : {});
     const token = signAuthToken(userRow.id, userRow.username);
 
     return res.json({
@@ -262,7 +337,7 @@ export function createApp({ dbPath } = {}) {
       .get(userRow.id);
     return res.json({
       user: serializeUser(userRow),
-      progress: progRow ? JSON.parse(progRow.progress_json) : {},
+      progress: withDefaultShopFields(progRow ? JSON.parse(progRow.progress_json) : {}),
     });
   });
 
@@ -331,26 +406,432 @@ export function createApp({ dbPath } = {}) {
     });
   });
 
-  app.get('/api/leaderboard', requireAuth, (req, res) => {
+  function getAcceptedFriendIds(userId) {
     const rows = db
       .prepare(
-        `SELECT u.id, u.display_name, u.grade_level, p.weekly_xp, p.current_streak
+        `SELECT requester_id, addressee_id FROM friendships
+         WHERE status = 'accepted' AND (requester_id = ? OR addressee_id = ?)`
+      )
+      .all(userId, userId);
+    const ids = new Set();
+    for (const r of rows) {
+      ids.add(r.requester_id === userId ? r.addressee_id : r.requester_id);
+    }
+    return ids;
+  }
+
+  function loadAndSaveProgress(userId, mutator) {
+    const row = db.prepare('SELECT progress_json FROM user_progress WHERE user_id = ?').get(userId);
+    const current = withDefaultShopFields(row ? JSON.parse(row.progress_json) : {});
+    const updated = withDefaultShopFields(mutator(current));
+    const nextRev = Math.max(Number(current.saveRevision) || 0, Number(updated.saveRevision) || 0) + 1;
+    updated.saveRevision = nextRev;
+    updated.lastSavedEpochMillis = Date.now();
+    db.prepare(
+      `INSERT INTO user_progress (user_id, progress_json, total_xp, weekly_xp, current_streak, save_revision, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         progress_json = excluded.progress_json,
+         total_xp = excluded.total_xp,
+         weekly_xp = excluded.weekly_xp,
+         current_streak = excluded.current_streak,
+         save_revision = excluded.save_revision,
+         updated_at = excluded.updated_at`
+    ).run(
+      userId,
+      JSON.stringify(updated),
+      Number(updated.totalXp) || 0,
+      Number(updated.weeklyXp) || 0,
+      Number(updated.currentStreak) || 0,
+      updated.saveRevision,
+      Date.now()
+    );
+    return updated;
+  }
+
+  app.get('/api/leaderboard', requireAuth, (req, res) => {
+    const scope = req.query.scope === 'friends' ? 'friends' : 'global';
+    const onlineIds = realtimeHub.getOnlineUserIds();
+    const friendIds = getAcceptedFriendIds(req.auth.userId);
+
+    const rows = db
+      .prepare(
+        `SELECT u.id, u.username, u.display_name, u.grade_level, p.weekly_xp, p.total_xp, p.current_streak, p.progress_json
          FROM users u
          JOIN user_progress p ON u.id = p.user_id
          ORDER BY p.weekly_xp DESC, p.total_xp DESC
-         LIMIT 25`
+         LIMIT 100`
       )
       .all();
 
+    const filtered =
+      scope === 'friends'
+        ? rows.filter((r) => r.id === req.auth.userId || friendIds.has(r.id))
+        : rows;
+
     return res.json({
-      entries: rows.map((r) => ({
-        id: `user_${r.id}`,
-        name: r.display_name,
-        badgeTag: `${r.current_streak}d Streak`,
+      scope,
+      totalPlayers: filtered.length,
+      entries: filtered.map((r) => {
+        let characterId = DEFAULT_EQUIPPED.characterId;
+        try {
+          const parsed = JSON.parse(r.progress_json || '{}');
+          if (parsed.equippedCharacterId) characterId = parsed.equippedCharacterId;
+        } catch {
+          // ignore malformed snippet
+        }
+        return {
+          id: `user_${r.id}`,
+          userId: r.id,
+          username: r.username,
+          name: r.display_name,
+          badgeTag: `${r.current_streak}d Streak`,
+          weeklyXp: r.weekly_xp,
+          totalXp: r.total_xp,
+          currentStreak: r.current_streak,
+          equippedCharacterId: characterId,
+          isOnline: onlineIds.has(r.id),
+          isFriend: friendIds.has(r.id),
+          isUser: r.id === req.auth.userId,
+          personality: `${r.grade_level} Scholar`,
+        };
+      }),
+    });
+  });
+
+  // --------------------------------------------------------------------------
+  // Friends API (search, request, accept/decline, list, remove)
+  // --------------------------------------------------------------------------
+  app.get('/api/friends', requireAuth, (req, res) => {
+    const onlineIds = realtimeHub.getOnlineUserIds();
+    const rows = db
+      .prepare(
+        `SELECT f.id AS requestId, f.requester_id, f.addressee_id, f.status, f.created_at,
+                u1.username AS reqUsername, u1.display_name AS reqName, u1.grade_level AS reqGrade, p1.weekly_xp AS reqXp, p1.current_streak AS reqStreak, p1.progress_json AS reqProg,
+                u2.username AS addUsername, u2.display_name AS addName, u2.grade_level AS addGrade, p2.weekly_xp AS addXp, p2.current_streak AS addStreak, p2.progress_json AS addProg
+         FROM friendships f
+         JOIN users u1 ON u1.id = f.requester_id
+         LEFT JOIN user_progress p1 ON p1.user_id = f.requester_id
+         JOIN users u2 ON u2.id = f.addressee_id
+         LEFT JOIN user_progress p2 ON p2.user_id = f.addressee_id
+         WHERE f.requester_id = ? OR f.addressee_id = ?
+         ORDER BY f.updated_at DESC`
+      )
+      .all(req.auth.userId, req.auth.userId);
+
+    const pickChar = (jsonStr) => {
+      try {
+        return JSON.parse(jsonStr || '{}').equippedCharacterId || DEFAULT_EQUIPPED.characterId;
+      } catch {
+        return DEFAULT_EQUIPPED.characterId;
+      }
+    };
+
+    const friends = [];
+    const incoming = [];
+    const outgoing = [];
+
+    for (const r of rows) {
+      const iAmRequester = r.requester_id === req.auth.userId;
+      const other = iAmRequester
+        ? {
+            userId: r.addressee_id,
+            username: r.addUsername,
+            displayName: r.addName,
+            gradeLevel: r.addGrade,
+            weeklyXp: r.addXp || 0,
+            currentStreak: r.addStreak || 0,
+            characterId: pickChar(r.addProg),
+          }
+        : {
+            userId: r.requester_id,
+            username: r.reqUsername,
+            displayName: r.reqName,
+            gradeLevel: r.reqGrade,
+            weeklyXp: r.reqXp || 0,
+            currentStreak: r.reqStreak || 0,
+            characterId: pickChar(r.reqProg),
+          };
+
+      if (r.status === 'accepted') {
+        friends.push({
+          ...other,
+          requestId: r.requestId,
+          isOnline: onlineIds.has(other.userId),
+        });
+      } else if (!iAmRequester) {
+        incoming.push({
+          requestId: r.requestId,
+          userId: other.userId,
+          username: other.username,
+          displayName: other.displayName,
+          gradeLevel: other.gradeLevel,
+          characterId: other.characterId,
+        });
+      } else {
+        outgoing.push({
+          requestId: r.requestId,
+          userId: other.userId,
+          username: other.username,
+          displayName: other.displayName,
+          gradeLevel: other.gradeLevel,
+          characterId: other.characterId,
+        });
+      }
+    }
+
+    return res.json({ friends, incoming, outgoing });
+  });
+
+  app.get('/api/friends/search', requireAuth, (req, res) => {
+    const q = String(req.query.q || '').trim();
+    if (!q) return res.json({ results: [] });
+
+    const like = `%${q}%`;
+    const rows = db
+      .prepare(
+        `SELECT u.id, u.username, u.display_name, u.grade_level, COALESCE(p.weekly_xp, 0) AS weekly_xp
+         FROM users u
+         LEFT JOIN user_progress p ON p.user_id = u.id
+         WHERE u.id != ? AND (u.username LIKE ? OR u.display_name LIKE ?)
+         ORDER BY weekly_xp DESC
+         LIMIT 12`
+      )
+      .all(req.auth.userId, like, like);
+
+    const existing = db
+      .prepare(
+        `SELECT requester_id, addressee_id, status FROM friendships
+         WHERE requester_id = ? OR addressee_id = ?`
+      )
+      .all(req.auth.userId, req.auth.userId);
+
+    const statusByUser = new Map();
+    for (const f of existing) {
+      const otherId = f.requester_id === req.auth.userId ? f.addressee_id : f.requester_id;
+      if (f.status === 'accepted') statusByUser.set(otherId, 'friends');
+      else if (f.requester_id === req.auth.userId) statusByUser.set(otherId, 'outgoing');
+      else statusByUser.set(otherId, 'incoming');
+    }
+
+    return res.json({
+      results: rows.map((r) => ({
+        userId: r.id,
+        username: r.username,
+        displayName: r.display_name,
+        gradeLevel: r.grade_level,
         weeklyXp: r.weekly_xp,
-        isUser: r.id === req.auth.userId,
-        personality: `${r.grade_level} Scholar`,
+        relation: statusByUser.get(r.id) || 'none',
       })),
+    });
+  });
+
+  app.post('/api/friends/request', requireAuth, (req, res) => {
+    const parsed = FriendRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Enter a valid username.' });
+    }
+    const target = db
+      .prepare('SELECT id, username, display_name FROM users WHERE username = ?')
+      .get(parsed.data.username);
+    if (!target) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+    if (target.id === req.auth.userId) {
+      return res.status(400).json({ error: 'You cannot add yourself as a friend.' });
+    }
+
+    const existing = db
+      .prepare(
+        `SELECT * FROM friendships
+         WHERE (requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?)`
+      )
+      .get(req.auth.userId, target.id, target.id, req.auth.userId);
+
+    const now = Date.now();
+    if (existing) {
+      if (existing.status === 'accepted') {
+        return res.json({ status: 'accepted', message: `Already friends with ${target.display_name}!` });
+      }
+      if (existing.requester_id === target.id) {
+        db.prepare(`UPDATE friendships SET status = 'accepted', updated_at = ? WHERE id = ?`).run(
+          now,
+          existing.id
+        );
+        return res.json({ status: 'accepted', message: `You and ${target.display_name} are now friends!` });
+      }
+      return res.json({ status: 'pending', message: `Friend request already sent to ${target.display_name}.` });
+    }
+
+    db.prepare(
+      `INSERT INTO friendships (requester_id, addressee_id, status, created_at, updated_at)
+       VALUES (?, ?, 'pending', ?, ?)`
+    ).run(req.auth.userId, target.id, now, now);
+
+    return res.status(201).json({
+      status: 'pending',
+      message: `Sent friend request to ${target.display_name}!`,
+    });
+  });
+
+  app.post('/api/friends/respond', requireAuth, (req, res) => {
+    const parsed = FriendRespondSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid friend response.' });
+    }
+    const row = db
+      .prepare('SELECT * FROM friendships WHERE id = ? AND addressee_id = ?')
+      .get(parsed.data.requestId, req.auth.userId);
+    if (!row) {
+      return res.status(404).json({ error: 'Friend request not found.' });
+    }
+    if (parsed.data.action === 'accept') {
+      db.prepare(`UPDATE friendships SET status = 'accepted', updated_at = ? WHERE id = ?`).run(
+        Date.now(),
+        row.id
+      );
+      return res.json({ ok: true, status: 'accepted' });
+    }
+    db.prepare('DELETE FROM friendships WHERE id = ?').run(row.id);
+    return res.json({ ok: true, status: 'declined' });
+  });
+
+  app.delete('/api/friends/:friendUserId', requireAuth, (req, res) => {
+    const friendId = Number(req.params.friendUserId);
+    if (!Number.isInteger(friendId) || friendId <= 0) {
+      return res.status(400).json({ error: 'Invalid friend user id.' });
+    }
+    db.prepare(
+      `DELETE FROM friendships
+       WHERE (requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?)`
+    ).run(req.auth.userId, friendId, friendId, req.auth.userId);
+    return res.json({ ok: true });
+  });
+
+  // --------------------------------------------------------------------------
+  // Gem Shop API (themes, characters, 3D sleds, streak freezes)
+  // --------------------------------------------------------------------------
+  app.get('/api/shop/catalog', (_req, res) => {
+    res.json({ items: SHOP_ITEMS });
+  });
+
+  app.post('/api/shop/purchase', requireAuth, (req, res) => {
+    const parsed = ShopPurchaseSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid item id.' });
+    }
+    const item = SHOP_ITEM_MAP.get(parsed.data.itemId);
+    if (!item) {
+      return res.status(404).json({ error: 'Shop item not found.' });
+    }
+
+    const row = db.prepare('SELECT progress_json FROM user_progress WHERE user_id = ?').get(req.auth.userId);
+    const current = withDefaultShopFields(row ? JSON.parse(row.progress_json) : {});
+
+    if (item.category === 'powerup' && item.id === 'streak_freeze') {
+      if (current.streakFreezes >= 2) {
+        return res.status(400).json({ error: 'Streak Freeze limit is 2.' });
+      }
+      if (current.gems < item.cost) {
+        return res.status(400).json({ error: `Need ${item.cost} Gems (you have ${current.gems}).` });
+      }
+      const updated = loadAndSaveProgress(req.auth.userId, (p) => ({
+        ...p,
+        gems: p.gems - item.cost,
+        streakFreezes: Math.min(2, p.streakFreezes + 1),
+      }));
+      return res.json({ progress: updated });
+    }
+
+    if (current.ownedItems.includes(item.id)) {
+      return res.status(400).json({ error: 'You already own this item.' });
+    }
+    if (current.gems < item.cost) {
+      return res.status(400).json({ error: `Need ${item.cost} Gems (you have ${current.gems}).` });
+    }
+
+    const updated = loadAndSaveProgress(req.auth.userId, (p) => ({
+      ...p,
+      gems: p.gems - item.cost,
+      ownedItems: Array.from(new Set([...p.ownedItems, item.id])),
+      equippedThemeId: item.category === 'theme' ? item.id : p.equippedThemeId,
+      equippedCharacterId: item.category === 'character' ? item.id : p.equippedCharacterId,
+      equippedSledId: item.category === 'sled' ? item.id : p.equippedSledId,
+    }));
+
+    return res.json({ progress: updated });
+  });
+
+  app.post('/api/shop/equip', requireAuth, (req, res) => {
+    const parsed = ShopEquipSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid equip request.' });
+    }
+    const { category, itemId } = parsed.data;
+    const item = SHOP_ITEM_MAP.get(itemId);
+    if (!item || item.category !== category) {
+      return res.status(404).json({ error: 'Shop item not found.' });
+    }
+
+    const row = db.prepare('SELECT progress_json FROM user_progress WHERE user_id = ?').get(req.auth.userId);
+    const current = withDefaultShopFields(row ? JSON.parse(row.progress_json) : {});
+    if (item.cost > 0 && !current.ownedItems.includes(item.id)) {
+      return res.status(403).json({ error: 'Unlock this item with Gems first.' });
+    }
+
+    const updated = loadAndSaveProgress(req.auth.userId, (p) => ({
+      ...p,
+      ownedItems: Array.from(new Set([...p.ownedItems, item.id])),
+      equippedThemeId: category === 'theme' ? item.id : p.equippedThemeId,
+      equippedCharacterId: category === 'character' ? item.id : p.equippedCharacterId,
+      equippedSledId: category === 'sled' ? item.id : p.equippedSledId,
+    }));
+
+    return res.json({ progress: updated });
+  });
+
+  // --------------------------------------------------------------------------
+  // Arcade 24/7 & Multiplayer Overview / High Scores
+  // --------------------------------------------------------------------------
+  app.get('/api/arcade/overview', requireAuth, (_req, res) => {
+    res.json(realtimeHub.getOverview());
+  });
+
+  app.post('/api/arcade/score', requireAuth, progressLimiter, (req, res) => {
+    const parsed = ArcadeScoreSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Invalid arcade score payload.' });
+    }
+    const { gameId, score, revivesCompleted, earnedXp, earnedGems } = parsed.data;
+    const now = Date.now();
+
+    const prevScoreRow = db
+      .prepare('SELECT best_score FROM game_scores WHERE user_id = ? AND game_id = ?')
+      .get(req.auth.userId, gameId);
+    const prevBest = prevScoreRow ? prevScoreRow.best_score : 0;
+
+    db.prepare(
+      `INSERT INTO game_scores (user_id, game_id, best_score, total_runs, total_revives, updated_at)
+       VALUES (?, ?, ?, 1, ?, ?)
+       ON CONFLICT(user_id, game_id) DO UPDATE SET
+         best_score = MAX(game_scores.best_score, excluded.best_score),
+         total_runs = game_scores.total_runs + 1,
+         total_revives = game_scores.total_revives + excluded.total_revives,
+         updated_at = excluded.updated_at`
+    ).run(req.auth.userId, gameId, score, revivesCompleted, now);
+
+    const bestScore = Math.max(prevBest, score);
+    const updatedProgress = loadAndSaveProgress(req.auth.userId, (p) => ({
+      ...p,
+      totalXp: (Number(p.totalXp) || 0) + earnedXp,
+      weeklyXp: (Number(p.weeklyXp) || 0) + earnedXp,
+      gems: (Number(p.gems) || 0) + earnedGems,
+    }));
+
+    return res.json({
+      gameId,
+      bestScore,
+      progress: updatedProgress,
     });
   });
 
@@ -360,7 +841,7 @@ export function createApp({ dbPath } = {}) {
     res.status(status).json({ error: err?.message || 'Bad request' });
   });
 
-  return { app, db };
+  return { app, db, realtimeHub };
 }
 
 const isEntrypoint =
@@ -368,8 +849,10 @@ const isEntrypoint =
 
 if (isEntrypoint) {
   const port = Number(process.env.PORT) || 3002;
-  const { app } = createApp();
-  app.listen(port, '0.0.0.0', () => {
-    console.log(`MiloMath API listening on port ${port}`);
+  const { app, realtimeHub } = createApp();
+  const server = http.createServer(app);
+  realtimeHub.attach(server);
+  server.listen(port, '0.0.0.0', () => {
+    console.log(`MiloMath API + WS listening on port ${port}`);
   });
 }

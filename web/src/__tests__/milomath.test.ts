@@ -5,10 +5,12 @@ import { checkQuestionAnswer, checkSingleAnswer } from '../engine/answerChecker'
 import { evaluateExpression } from '../engine/calculator';
 import { generateFreshQuestions } from '../engine/dynamicQuestions';
 import { calculatePace, isWeekendEpochDay } from '../engine/pacing';
+import { DEFAULT_OWNED_ITEMS, getShopItem, SHOP_CATALOG } from '../engine/shopCatalog';
 import {
   createDefaultProgressSnapshot,
   loadProgressFromVault,
   mergeProgressSnapshots,
+  sanitizeSnapshot,
   saveProgressToVault,
 } from '../engine/storage';
 import type { CourseSpec, MathQuestion, SchoolProfile, UnitSpec } from '../types/models';
@@ -145,5 +147,34 @@ describe('Calculator & Math Answer Equivalence', () => {
     expect(checkSingleAnswer('(-3, 4)', '-3,4')).toBe(true);
     expect(checkSingleAnswer('-2 >= x', 'x <= -2')).toBe(true);
     expect(checkSingleAnswer('x = 5', '5')).toBe(true);
+  });
+});
+
+describe('Gem Shop Catalog, Themes, Characters, Sleds & Chests', () => {
+  it('validates shop catalog items and unions owned items & chests on merge', () => {
+    expect(SHOP_CATALOG.some((i) => i.category === 'theme')).toBe(true);
+    expect(SHOP_CATALOG.some((i) => i.category === 'character')).toBe(true);
+    expect(SHOP_CATALOG.some((i) => i.category === 'sled')).toBe(true);
+    expect(getShopItem('sled_golden_rocket')?.cost).toBe(450);
+
+    const a = sanitizeSnapshot({
+      gems: 180,
+      ownedItems: [...DEFAULT_OWNED_ITEMS, 'neon_arcade'],
+      claimedChestIds: ['chest_math_7_8_u1_0'],
+      equippedThemeId: 'neon_arcade',
+      saveRevision: 2,
+    });
+    const b = sanitizeSnapshot({
+      gems: 240,
+      ownedItems: ['milo_astronaut'],
+      claimedChestIds: ['chest_math_7_8_u1_1'],
+      equippedThemeId: 'midnight_cobalt',
+      saveRevision: 5,
+    });
+    const merged = mergeProgressSnapshots(a, b);
+    expect(merged.ownedItems).toContain('neon_arcade');
+    expect(merged.ownedItems).toContain('milo_astronaut');
+    expect(merged.claimedChestIds).toContain('chest_math_7_8_u1_0');
+    expect(merged.claimedChestIds).toContain('chest_math_7_8_u1_1');
   });
 });

@@ -156,13 +156,24 @@ object CloudSyncClient {
             val arr = root["entries"] as? JsonArray ?: return@runCatching emptyList()
             arr.mapNotNull { el ->
                 val obj = el as? JsonObject ?: return@mapNotNull null
+                val charId = obj["equippedCharacterId"]?.jsonPrimitive?.content ?: "milo_classic"
+                val emoji = when (charId) {
+                    "milo_astronaut" -> "🚀"
+                    "milo_snow_pro" -> "⛷️"
+                    "milo_cyber" -> "⚡"
+                    "milo_wizard" -> "✨"
+                    "milo_golden" -> "👑"
+                    else -> "🦊"
+                }
+                val isOnline = obj["isOnline"]?.jsonPrimitive?.booleanOrNull == true
+                val basePers = obj["personality"]?.jsonPrimitive?.content ?: ""
                 BotRival(
                     id = obj["id"]?.jsonPrimitive?.content ?: return@mapNotNull null,
                     name = obj["name"]?.jsonPrimitive?.content ?: "Scholar",
-                    avatarEmoji = "🦊",
+                    avatarEmoji = emoji,
                     weeklyXp = obj["weeklyXp"]?.jsonPrimitive?.intOrNull ?: 0,
                     isUser = obj["isUser"]?.jsonPrimitive?.booleanOrNull ?: false,
-                    personality = obj["personality"]?.jsonPrimitive?.content ?: ""
+                    personality = if (isOnline) "LIVE • $basePers" else basePers
                 )
             }
         }

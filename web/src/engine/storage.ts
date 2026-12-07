@@ -48,6 +48,11 @@ export function createDefaultProgressSnapshot(now: Date = new Date()): UserProgr
     dailyGoalMinutes: 10,
     hasCompletedOnboarding: false,
     accountUsername: null,
+    ownedItems: ['midnight_cobalt', 'milo_classic', 'sled_classic'],
+    equippedThemeId: 'midnight_cobalt',
+    equippedCharacterId: 'milo_classic',
+    equippedSledId: 'sled_classic',
+    claimedChestIds: [],
   };
 }
 
@@ -147,6 +152,31 @@ export function sanitizeSnapshot(
         : def.dailyGoalMinutes,
     hasCompletedOnboarding: Boolean(raw.hasCompletedOnboarding),
     accountUsername: typeof raw.accountUsername === 'string' ? raw.accountUsername : null,
+    ownedItems: Array.isArray(raw.ownedItems)
+      ? Array.from(
+          new Set([
+            'midnight_cobalt',
+            'milo_classic',
+            'sled_classic',
+            ...raw.ownedItems.map(String),
+          ])
+        )
+      : [...def.ownedItems],
+    equippedThemeId:
+      typeof raw.equippedThemeId === 'string' && raw.equippedThemeId
+        ? raw.equippedThemeId
+        : def.equippedThemeId,
+    equippedCharacterId:
+      typeof raw.equippedCharacterId === 'string' && raw.equippedCharacterId
+        ? raw.equippedCharacterId
+        : def.equippedCharacterId,
+    equippedSledId:
+      typeof raw.equippedSledId === 'string' && raw.equippedSledId
+        ? raw.equippedSledId
+        : def.equippedSledId,
+    claimedChestIds: Array.isArray(raw.claimedChestIds)
+      ? Array.from(new Set(raw.claimedChestIds.map(String)))
+      : [],
   };
 }
 
@@ -223,12 +253,14 @@ export function mergeProgressSnapshots(
     currentStreak: Math.max(current.currentStreak, incoming.currentStreak),
     longestStreak: Math.max(current.longestStreak, incoming.longestStreak, current.currentStreak),
     streakFreezes: Math.min(2, Math.max(current.streakFreezes, incoming.streakFreezes)),
-    gems: Math.max(current.gems, incoming.gems),
+    gems: primary.gems,
     completedLessonStars: mergedStars,
     testedOutUnits: Array.from(new Set([...current.testedOutUnits, ...incoming.testedOutUnits])),
     unitAccuracy: mergedUnitAcc,
     lessonAttemptAccuracy: mergedLessonAcc,
     unlockedBadges: Array.from(new Set([...current.unlockedBadges, ...incoming.unlockedBadges])),
+    ownedItems: Array.from(new Set([...current.ownedItems, ...incoming.ownedItems])),
+    claimedChestIds: Array.from(new Set([...current.claimedChestIds, ...incoming.claimedChestIds])),
     activeStudyEpochDays: Array.from(
       new Set([...current.activeStudyEpochDays, ...incoming.activeStudyEpochDays])
     ),

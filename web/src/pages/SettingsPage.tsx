@@ -2,10 +2,12 @@ import { useState } from 'react';
 import {
   CheckCircle2,
   Cloud,
+  Download,
   FlaskConical,
   LogOut,
   Moon,
   School,
+  Smartphone,
   Sun,
   UserCheck,
 } from 'lucide-react';
@@ -38,6 +40,9 @@ export function SettingsPage({
   onSetThemePref,
   onUpdateExamDate,
   onRetakePlacement,
+  canInstallPwa,
+  isInstalledPwa,
+  onInstallPwa,
 }: {
   progress: UserProgressSnapshot;
   course: CourseSpec | undefined;
@@ -53,16 +58,66 @@ export function SettingsPage({
   onSetThemePref: (pref: boolean | null) => void;
   onUpdateExamDate: (isoDate: string) => void;
   onRetakePlacement: () => void;
+  canInstallPwa: boolean;
+  isInstalledPwa: boolean;
+  onInstallPwa: () => Promise<void>;
 }) {
   const [nameInput, setNameInput] = useState(progress.displayName || 'Milo Scholar');
   const [gradeInput, setGradeInput] = useState(progress.gradeLevelLabel || '7th Grade');
   const [goalInput, setGoalInput] = useState(progress.dailyGoalMinutes || 10);
   const [savedFlag, setSavedFlag] = useState(false);
+  const [installTip, setInstallTip] = useState<string | null>(null);
 
   const examDateValue = new Date(progress.examEpochDay * 86_400_000).toISOString().slice(0, 10);
 
   return (
     <div className="space-y-5">
+      {/* 0. Install Site as App (PWA) */}
+      <div className="milo-card space-y-3 rounded-3xl border-[#38BDF8]/40 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#2563EB]/20 text-[#38BDF8]">
+              <Smartphone className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-sm font-extrabold">Install MiloMath as an App</div>
+              <div className="text-xs text-[var(--milo-text-muted)]">
+                Launch fullscreen from your Home Screen, Chromebook, or desktop dock
+              </div>
+            </div>
+          </div>
+
+          {isInstalledPwa ? (
+            <span className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-extrabold text-emerald-300">
+              Installed as App ✓
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={async () => {
+                if (canInstallPwa) {
+                  await onInstallPwa();
+                } else {
+                  setInstallTip(
+                    'On iPhone/iPad Safari tap Share -> "Add to Home Screen". On Chrome/Edge desktop click the Install icon in the address bar or browser menu -> "Install MiloMath".'
+                  );
+                }
+              }}
+              className="milo-tactile-btn inline-flex items-center gap-1.5 rounded-2xl border-b-4 border-[#059669] bg-[#10B981] px-4 py-2.5 text-xs font-extrabold text-white"
+            >
+              <Download className="h-4 w-4" />
+              {canInstallPwa ? 'Install App Now' : 'How to Install App'}
+            </button>
+          )}
+        </div>
+
+        {installTip && (
+          <div className="rounded-2xl border border-cyan-500/40 bg-cyan-500/10 px-3.5 py-2.5 text-xs font-bold text-cyan-200">
+            {installTip}
+          </div>
+        )}
+      </div>
+
       {/* 1. Account & Cloud Sync Card */}
       <div className="milo-card space-y-4 rounded-3xl border-[#10B981]/40 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">

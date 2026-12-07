@@ -1,10 +1,23 @@
-import type { BotRival, UserAccount, UserProgressSnapshot } from '../types/models';
+import type {
+  ArcadeOverview,
+  BotRival,
+  FriendsOverview,
+  UserAccount,
+  UserProgressSnapshot,
+  UserSearchResult,
+} from '../types/models';
 import { sanitizeSnapshot } from './storage';
 
 const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
 export function isCloudConfigured(): boolean {
   return API_BASE.length > 0;
+}
+
+export function getWebSocketUrl(token: string): string | null {
+  if (!API_BASE || !token) return null;
+  const wsBase = API_BASE.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
+  return `${wsBase}/ws?token=${encodeURIComponent(token)}`;
 }
 
 export interface AuthResponse {
@@ -154,7 +167,113 @@ export async function pushProgressToCloud(
   };
 }
 
-export async function fetchCloudLeaderboard(token: string): Promise<BotRival[]> {
-  const res = await apiJson<{ entries: BotRival[] }>('/api/leaderboard', { token });
-  return Array.isArray(res.entries) ? res.entries : [];
+export async function fetchCloudLeaderboard(
+  token: string,
+  scope: 'global' | 'friends' = 'global'
+): Promise<{ totalPlayers: number; entries: BotRival[] }> {
+  const res = await apiJson<{ totalPlayers?: number; entries: BotRival[] }>(
+    `/api/leaderboard?scope=${scope}`,
+    { token }
+  );
+  const entries = Array.isArray(res.entries) ? res.entries : [];
+  return {
+    totalPlayers: typeof res.totalPlayers === 'number' ? res.totalPlayers : entries.length,
+    entries,
+  };
+}
+
+export async function fetchFriendsOverview(token: string): Promise<FriendsOverview> {
+  return apiJson<FriendsOverview>('/api/friends', { token });
+}
+
+export async function searchUsers(token: string, query: string): Promise<UserSearchResult[]> {
+  if (!query.trim()) return [];
+  const res = await apiJson<{ results: UserSearchResult[] }>(
+    `/api/friends/search?q=${encodeURIComponent(query.trim())}`,
+    { token }
+  );
+  return Array.isArray(res.results) ? res.results : [];
+}
+
+export async function sendFriendRequest(
+  token: string,
+  username: string
+): Promise<{ status: string; message: string }> {
+  return apiJson('/api/friends/request', {
+    method: 'POST',
+    token,
+    body: { username },
+  });
+}
+
+export async function respondFriendRequest(
+  token: string,
+  requestId: number,
+  action: 'accept' | 'decline'
+): Promise<{ ok: boolean; status: string }> {
+  return apiJson('/api/friends/respond', {
+    method: 'POST',
+    token,
+    body: { requestId, action },
+  });
+}
+
+export async function removeFriend(token: string, friendUserId: number): Promise<void> {
+  await apiJson(`/api/friends/${friendUserId}`, {
+    method: 'DELETE',
+    token,
+  });
+}
+
+export async function purchaseShopItem(
+  token: string,
+  itemId: string
+): Promise<UserProgressSnapshot> {
+  const res = await apiJson<{ progress: UserProgressSnapshot }>('/api/shop/purchase', {
+    method: 'POST',
+    token,
+    body: { itemId },
+  });
+  return sanitizeSnapshot(res.progress);
+}
+
+export async function equipShopItem(
+  token: string,
+  category: 'theme' | 'character' | 'sled',
+  itemId: string
+): Promise<UserProgressSnapshot> {
+  const res = await apiJson<{ progress: UserProgressSnapshot }>('/api/shop/equip', {
+    method: 'POST',
+    token,
+    body: { category, itemId },
+  });
+  return sanitizeSnapshot(res.progress);
+}
+
+export async function fetchArcadeOverview(token: string): Promise<ArcadeOverview> {
+  return apiJson<ArcadeOverview>('/api/arcade/overview', { token });
+}
+
+export async function submitArcadeScore(
+  token: string,
+  payload: {
+    gameId: 'snow_rider_3d' | 'boss_raid' | 'gold_rush' | 'multiplayer_arena';
+    score: number;
+    revivesCompleted: number;
+    earnedXp: number;
+    earnedGems: number;
+  }
+): Promise<{ bestScore: number; progress: UserProgressSnapshot }> {
+  const res = await apiJson<{ bestScore: number; progress: UserProgressSnapshot }>(
+    '/api/arcade/score',
+    {
+      method: 'POST',
+      token,
+      body: payload,
+    }
+  );
+  return {
+    bestScore: res.bestScore,
+    progress: sanitizeSnapshot(res.progress),
+  };
 }

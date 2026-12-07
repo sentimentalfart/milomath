@@ -1,5 +1,16 @@
 import { useState } from 'react';
-import { Award, CheckCircle2, Crown, ExternalLink, Play, ShieldCheck, Star } from 'lucide-react';
+import {
+  Award,
+  CheckCircle2,
+  Crown,
+  ExternalLink,
+  Gem,
+  Lock,
+  Play,
+  ShieldCheck,
+  Sparkles,
+  Star,
+} from 'lucide-react';
 import { MiloMascotBubble } from '../components/MiloAvatar';
 import type {
   CourseSpec,
@@ -9,16 +20,28 @@ import type {
   UserProgressSnapshot,
 } from '../types/models';
 
-const CURVE_OFFSETS = [
-  'translate-x-0',
-  'translate-x-10',
-  'translate-x-16',
-  'translate-x-10',
-  'translate-x-0',
-  '-translate-x-10',
-  '-translate-x-16',
-  '-translate-x-10',
-];
+// Normalized X positions in SVG 0..320 coordinate space -> winding S-curve path
+const CURVE_X_CENTERS = [160, 232, 260, 232, 160, 88, 60, 88];
+const ROW_STEP_Y = 128;
+const TOP_PAD_Y = 66;
+
+type PathTrackEntry =
+  | {
+      kind: 'lesson';
+      lesson: LessonSpec;
+      stars: number;
+      isStartHere: boolean;
+      x: number;
+      y: number;
+    }
+  | {
+      kind: 'chest';
+      chestId: string;
+      unlocked: boolean;
+      claimed: boolean;
+      x: number;
+      y: number;
+    };
 
 export function PathPage({
   course,
@@ -30,6 +53,7 @@ export function PathPage({
   onOpenLesson,
   onStartUnitTestOut,
   onStartUnitMiniTest,
+  onClaimChest,
 }: {
   course: CourseSpec | undefined;
   units: UnitSpec[];
@@ -40,15 +64,16 @@ export function PathPage({
   onOpenLesson: (lesson: LessonSpec) => void;
   onStartUnitTestOut: (unit: UnitSpec) => void;
   onStartUnitMiniTest: (unit: UnitSpec) => void;
+  onClaimChest: (chestId: string, gems: number) => void;
 }) {
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
+  const [justClaimedChest, setJustClaimedChest] = useState<string | null>(null);
 
   const scrollToUnit = (id: number) => {
     const el = document.getElementById(`unit-${id}`);
     el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  // Pick next incomplete lesson for bouncing "START" Duolingo marker
   const firstNextLessonId =
     units
       .filter((u) => !progress.testedOutUnits.includes(u.id))
@@ -80,7 +105,12 @@ export function PathPage({
           </span>
         </div>
 
-        <MiloMascotBubble mood={pace.miloMood} title={pace.headline} speech={pace.detail} />
+        <MiloMascotBubble
+          mood={pace.miloMood}
+          title={pace.headline}
+          speech={pace.detail}
+          characterId={progress.equippedCharacterId}
+        />
 
         {pace.autoBreakReason && (
           <div className="rounded-2xl border border-purple-500/40 bg-purple-500/15 px-3.5 py-2 text-xs font-bold text-purple-200">
@@ -135,8 +165,8 @@ export function PathPage({
         })}
       </div>
 
-      {/* Duolingo Winding S-Curve Unit Sections */}
-      <div className="space-y-8">
+      {/* True Duolingo-Caliber Winding SVG Road + Chests + Popover Map */}
+      <div className="space-y-10">
         {units.map((unit) => {
           const displayNum = unit.id > 100 ? unit.id % 100 : unit.id;
           const isTestedOut = progress.testedOutUnits.includes(unit.id);
@@ -149,16 +179,58 @@ export function PathPage({
             unit.lessons[0]?.ixlUrl;
           const accentColor = `#${(unit.accentHex & 0xffffff).toString(16).padStart(6, '0')}`;
 
+          // Build interleaved lessons + Treasure Chests (every 2 lessons)
+          const entries: PathTrackEntry[] = [];
+          let rowIdx = 0;
+          unit.lessons.forEach((lesson, lIdx) => {
+            const stars = isTestedOut ? 3 : progress.completedLessonStars[lesson.id] || 0;
+            const isStartHere = lesson.id === firstNextLessonId;
+            entries.push({
+              kind: 'lesson',
+              lesson,
+              stars,
+              isStartHere,
+              x: CURVE_X_CENTERS[rowIdx % CURVE_X_CENTERS.length],
+              y: TOP_PAD_Y + rowIdx * ROW_STEP_Y,
+            });
+            rowIdx += 1;
+
+            if ((lIdx + 1) % 2 === 0 || lIdx === unit.lessons.length - 1) {
+              const chestId = `chest_${course?.id || 'course'}_u${unit.id}_${Math.floor(lIdx / 2)}`;
+              const priorLessons = unit.lessons.slice(Math.max(0, lIdx - 1), lIdx + 1);
+              const unlocked =
+                isTestedOut ||
+                priorLessons.every((pl) => (progress.completedLessonStars[pl.id] || 0) > 0);
+              const claimed = progress.claimedChestIds.includes(chestId);
+              entries.push({
+                kind: 'chest',
+                chestId,
+                unlocked,
+                claimed,
+                x: CURVE_X_CENTERS[rowIdx % CURVE_X_CENTERS.length],
+                y: TOP_PAD_Y + rowIdx * ROW_STEP_Y,
+              });
+              rowIdx += 1;
+            }
+          });
+
+          const totalHeight = Math.max(220, TOP_PAD_Y + (entries.length - 1) * ROW_STEP_Y + 90);
+          const selectedLessonEntry = entries.find(
+            (e): e is Extract<PathTrackEntry, { kind: 'lesson' }> =>
+              e.kind === 'lesson' &&
+              (selectedLessonId === e.lesson.id || (selectedLessonId === null && e.isStartHere))
+          );
+
           return (
-            <section key={unit.id} id={`unit-${unit.id}`} className="space-y-5 scroll-mt-24">
-              {/* Chunky Tactile Unit Banner */}
+            <section key={unit.id} id={`unit-${unit.id}`} className="space-y-4 scroll-mt-24">
+              {/* Glossy Unit Header Banner */}
               <div
                 style={{ backgroundColor: accentColor }}
-                className="rounded-3xl border-b-4 border-black/30 p-4 sm:p-5 text-white shadow-lg"
+                className="rounded-3xl border-b-4 border-black/35 p-4 text-white shadow-lg sm:p-5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-extrabold tracking-wider uppercase opacity-95">
-                    UNIT {displayNum} • {unit.standardCodes} • {pct}%
+                    UNIT {displayNum} • {unit.standardCodes} • {pct}% MASTERED
                   </span>
                   <div className="flex items-center gap-2">
                     {unit.testOutQuestions.length > 0 && !isTestedOut && (
@@ -193,33 +265,123 @@ export function PathPage({
                 </div>
                 <h2 className="mt-1.5 text-lg font-extrabold sm:text-xl">{unit.title}</h2>
                 <p className="text-xs opacity-90">{unit.subtitle}</p>
+                <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-black/25">
+                  <div
+                    className="h-full rounded-full bg-white/90 transition-all duration-500"
+                    style={{ width: `${Math.max(4, pct)}%` }}
+                  />
+                </div>
               </div>
 
-              {/* Winding S-Curve Node Track */}
-              <div className="flex flex-col items-center space-y-5 py-2">
-                {unit.lessons.map((lesson, idx) => {
-                  const stars = isTestedOut ? 3 : progress.completedLessonStars[lesson.id] || 0;
-                  const isStartHere = lesson.id === firstNextLessonId;
-                  const isExpanded =
-                    selectedLessonId === lesson.id || (selectedLessonId === null && isStartHere);
-                  const offsetClass = CURVE_OFFSETS[idx % CURVE_OFFSETS.length];
+              {/* Winding S-Curve Map Canvas */}
+              <div className="milo-card relative overflow-hidden rounded-3xl px-3 py-4">
+                <div
+                  className="relative mx-auto w-full max-w-[340px]"
+                  style={{ height: totalHeight }}
+                >
+                  {/* SVG Bezier Road Behind Nodes */}
+                  <svg
+                    viewBox={`0 0 320 ${totalHeight}`}
+                    className="pointer-events-none absolute inset-0 h-full w-full"
+                    preserveAspectRatio="none"
+                  >
+                    {entries.slice(0, -1).map((curr, idx) => {
+                      const next = entries[idx + 1];
+                      const midY = (curr.y + next.y) / 2;
+                      const d = `M ${curr.x} ${curr.y} C ${curr.x} ${midY}, ${next.x} ${midY}, ${next.x} ${next.y}`;
+                      const completedSegment =
+                        curr.kind === 'lesson' ? curr.stars > 0 : curr.claimed || curr.unlocked;
+                      return (
+                        <g key={`seg_${idx}`}>
+                          <path
+                            d={d}
+                            fill="none"
+                            stroke="rgba(15, 23, 42, 0.55)"
+                            strokeWidth="16"
+                            strokeLinecap="round"
+                          />
+                          <path
+                            d={d}
+                            fill="none"
+                            stroke={completedSegment ? '#10B981' : '#334155'}
+                            strokeWidth="8"
+                            strokeLinecap="round"
+                            strokeDasharray={completedSegment ? undefined : '10 10'}
+                          />
+                        </g>
+                      );
+                    })}
+                  </svg>
 
-                  const nodeColor =
-                    stars >= 3
-                      ? 'bg-[#F59E0B] border-[#B45309] text-white'
-                      : stars > 0
-                        ? 'bg-[#10B981] border-[#047857] text-white'
-                        : isStartHere
-                          ? 'bg-[#2563EB] border-[#1D4ED8] text-white ring-4 ring-[#38BDF8]/40'
-                          : 'bg-[var(--milo-surface-elevated)] border-slate-900 text-[var(--milo-text-secondary)]';
+                  {/* Interactive Sculpted 3D Nodes & Treasure Chests */}
+                  {entries.map((entry) => {
+                    const leftPct = `${(entry.x / 320) * 100}%`;
 
-                  return (
-                    <div key={lesson.id} className="flex w-full flex-col items-center">
+                    if (entry.kind === 'chest') {
+                      const isOpen = entry.claimed;
+                      const isReady = entry.unlocked && !entry.claimed;
+                      return (
+                        <div
+                          key={entry.chestId}
+                          style={{ left: leftPct, top: entry.y }}
+                          className="absolute -translate-x-1/2 -translate-y-1/2"
+                        >
+                          <button
+                            type="button"
+                            disabled={!isReady}
+                            onClick={() => {
+                              onClaimChest(entry.chestId, 25);
+                              setJustClaimedChest(entry.chestId);
+                            }}
+                            className={`milo-tactile-btn flex h-16 w-16 flex-col items-center justify-center rounded-2xl border-2 border-b-[6px] shadow-xl transition ${
+                              isOpen
+                                ? 'border-emerald-700 bg-emerald-500/20 text-emerald-300'
+                                : isReady
+                                  ? 'animate-bounce border-amber-700 bg-amber-400 text-slate-950 ring-4 ring-amber-300/40'
+                                  : 'border-slate-800 bg-[var(--milo-surface-elevated)] text-slate-500 opacity-75'
+                            }`}
+                            title={
+                              isOpen
+                                ? 'Chest Claimed (+25 Gems)'
+                                : isReady
+                                  ? 'Tap to claim +25 Gems!'
+                                  : 'Complete lessons above to unlock chest'
+                            }
+                          >
+                            {isOpen ? (
+                              <Sparkles className="h-6 w-6" />
+                            ) : isReady ? (
+                              <Gem className="h-6 w-6" />
+                            ) : (
+                              <Lock className="h-5 w-5" />
+                            )}
+                            <span className="mt-0.5 text-[9px] font-extrabold">
+                              {isOpen ? 'OPEN' : isReady ? '+25 💎' : 'CHEST'}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    }
+
+                    const { lesson, stars, isStartHere } = entry;
+                    const isSelected = selectedLessonId === lesson.id;
+                    const nodeStyle =
+                      stars >= 3
+                        ? 'bg-[#F59E0B] border-[#B45309] text-slate-950 shadow-amber-500/20'
+                        : stars > 0
+                          ? 'bg-[#10B981] border-[#047857] text-white shadow-emerald-500/20'
+                          : isStartHere
+                            ? 'bg-[#2563EB] border-[#1D4ED8] text-white ring-4 ring-[#38BDF8]/45 shadow-blue-500/30'
+                            : 'bg-[var(--milo-surface-elevated)] border-slate-900 text-[var(--milo-text-secondary)]';
+
+                    return (
                       <div
-                        className={`relative flex flex-col items-center transition-transform ${offsetClass}`}
+                        key={lesson.id}
+                        style={{ left: leftPct, top: entry.y }}
+                        className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
                       >
                         {isStartHere && (
-                          <div className="mb-1.5 animate-bounce rounded-xl border border-[#38BDF8] bg-[var(--milo-surface)] px-3 py-1 text-[11px] font-extrabold text-[#38BDF8] shadow-md">
+                          <div className="mb-1.5 animate-bounce rounded-xl border-2 border-[#38BDF8] bg-[var(--milo-surface)] px-3 py-0.5 text-[11px] font-extrabold text-[#38BDF8] shadow-lg">
                             START
                           </div>
                         )}
@@ -229,7 +391,9 @@ export function PathPage({
                             setSelectedLessonId((curr) => (curr === lesson.id ? null : lesson.id))
                           }
                           aria-label={lesson.title}
-                          className={`milo-tactile-btn flex h-20 w-20 flex-col items-center justify-center rounded-full border-2 border-b-[6px] shadow-xl ${nodeColor}`}
+                          className={`milo-tactile-btn flex h-20 w-20 flex-col items-center justify-center rounded-full border-2 border-b-[6px] shadow-xl ${nodeStyle} ${
+                            isSelected ? 'scale-105 ring-4 ring-white/40' : ''
+                          }`}
                         >
                           {stars >= 3 ? (
                             <Crown className="h-7 w-7 fill-current" />
@@ -239,57 +403,78 @@ export function PathPage({
                             <Award className="h-7 w-7" />
                           )}
                           <span className="mt-0.5 text-[10px] font-extrabold">
-                            {lesson.orderIndex}.{unit.id > 100 ? unit.id % 100 : unit.id}
+                            {lesson.orderIndex}.{displayNum}
                           </span>
                         </button>
-                      </div>
-
-                      {isExpanded && (
-                        <div className="milo-card mt-3 w-full max-w-md space-y-3 rounded-2xl border-[#38BDF8]/50 p-4">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-extrabold text-[#38BDF8]">
-                              {lesson.standardCode} • {lesson.estimatedMinutes}m
-                              {!lesson.allowCalculator && ' • No-Calc'}
-                            </span>
-                            <div className="flex items-center gap-0.5">
-                              {[1, 2, 3].map((s) => (
-                                <Star
-                                  key={s}
-                                  className={`h-3.5 w-3.5 ${
-                                    stars >= s ? 'fill-[#F59E0B] text-[#F59E0B]' : 'text-slate-600'
-                                  }`}
-                                />
-                              ))}
-                            </div>
-                          </div>
-                          <div>
-                            <h3 className="text-base font-extrabold">{lesson.title}</h3>
-                            <p className="text-xs text-[var(--milo-text-muted)]">
-                              {lesson.subtitle}
-                            </p>
-                          </div>
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              onClick={() => onOpenLesson(lesson)}
-                              className="milo-tactile-btn flex-1 rounded-xl border-b-4 border-[#059669] bg-[#10B981] px-4 py-2.5 text-xs font-extrabold text-white"
-                            >
-                              {stars > 0 ? 'Practice Again' : 'Start Lesson'}
-                            </button>
-                            <a
-                              href={lesson.ixlUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded-xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-2.5 text-xs font-bold text-[#34D399]"
-                            >
-                              IXL <ExternalLink className="h-3 w-3" />
-                            </a>
-                          </div>
+                        <div className="mt-1 flex gap-0.5">
+                          {[1, 2, 3].map((pip) => (
+                            <Star
+                              key={pip}
+                              className={`h-3 w-3 ${
+                                pip <= stars ? 'fill-amber-400 text-amber-400' : 'text-slate-600'
+                              }`}
+                            />
+                          ))}
                         </div>
-                      )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {justClaimedChest &&
+                  entries.some((e) => e.kind === 'chest' && e.chestId === justClaimedChest) && (
+                    <div className="mt-2 rounded-2xl border border-cyan-500/40 bg-cyan-500/15 px-4 py-2 text-center text-xs font-extrabold text-cyan-200">
+                      Treasure Chest opened! +25 Gems added to your vault.
                     </div>
-                  );
-                })}
+                  )}
+
+                {/* Expanded Popover Lesson Card */}
+                {selectedLessonEntry && (
+                  <div className="mt-3 rounded-2xl border-2 border-[#38BDF8]/50 bg-[var(--milo-surface-elevated)] p-4 shadow-lg">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-[#38BDF8]">
+                        {selectedLessonEntry.lesson.standardCode} • ~
+                        {selectedLessonEntry.lesson.estimatedMinutes} MIN • +30 XP / +30 💎
+                      </span>
+                      <div className="flex items-center gap-0.5">
+                        {[1, 2, 3].map((s) => (
+                          <Star
+                            key={s}
+                            className={`h-3.5 w-3.5 ${
+                              s <= selectedLessonEntry.stars
+                                ? 'fill-amber-400 text-amber-400'
+                                : 'text-slate-600'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <h3 className="mt-1 text-base font-extrabold">
+                      {selectedLessonEntry.lesson.title}
+                    </h3>
+                    <p className="text-xs text-[var(--milo-text-secondary)]">
+                      {selectedLessonEntry.lesson.subtitle}
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onOpenLesson(selectedLessonEntry.lesson)}
+                        className="milo-tactile-btn inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border-b-4 border-[#1D4ED8] bg-[#2563EB] px-4 py-3 text-xs font-extrabold text-white hover:brightness-110"
+                      >
+                        <Play className="h-4 w-4 fill-current" />
+                        {selectedLessonEntry.stars > 0 ? 'Practice Again' : 'Start Lesson'}
+                      </button>
+                      <a
+                        href={selectedLessonEntry.lesson.ixlUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-2xl border border-[#10B981]/50 bg-[#10B981]/15 px-3.5 py-3 text-xs font-extrabold text-[#34D399]"
+                      >
+                        Open IXL <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    </div>
+                  </div>
+                )}
               </div>
             </section>
           );

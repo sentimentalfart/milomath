@@ -6,11 +6,13 @@ import {
   Compass,
   Dumbbell,
   Flame,
+  Gamepad2,
   Gem,
   Luggage,
   School,
   Settings,
   Shield,
+  ShoppingBag,
   Snowflake,
   Trophy,
 } from 'lucide-react';
@@ -18,12 +20,16 @@ import { AuthOnboarding } from './components/AuthOnboarding';
 import { LessonPlayer, type ActivePlayerSession } from './components/LessonPlayer';
 import { CountdownCalendarModal, CourseSchoolModal, StreakVaultModal } from './components/Modals';
 import {
+  equipShopItem,
   fetchMe,
   isCloudConfigured,
   loginAccount,
+  purchaseShopItem,
   pushProgressToCloud,
   registerAccount,
 } from './engine/apiClient';
+import { MiloRealtimeClient, type WsConnectionStatus } from './engine/realtimeClient';
+import { getShopItem } from './engine/shopCatalog';
 import {
   buildDailyLessons,
   buildFinalExamQuestions,
@@ -44,14 +50,21 @@ import {
   saveProgressToVault,
   setStoredAuthToken,
 } from './engine/storage';
+import { ArcadePage } from './pages/ArcadePage';
 import { LeaguesPage } from './pages/LeaguesPage';
 import { PathPage } from './pages/PathPage';
 import { PracticePage } from './pages/PracticePage';
 import { SettingsPage } from './pages/SettingsPage';
+import { ShopPage } from './pages/ShopPage';
 import { TestsPage } from './pages/TestsPage';
 import type { CourseSpec, SchoolProfile, UnitSpec, UserProgressSnapshot } from './types/models';
 
-type TabId = 'path' | 'practice' | 'tests' | 'leagues' | 'settings';
+type TabId = 'path' | 'practice' | 'arcade' | 'tests' | 'leagues' | 'shop' | 'settings';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
 
 export function App() {
   const [realProgress, setRealProgress] = useState<UserProgressSnapshot>(() =>
@@ -68,12 +81,25 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<TabId>('path');
+  const [arcadeInitialMode, setArcadeInitialMode] = useState<
+    'hub' | 'snow_rider' | 'multiplayer' | 'boss_247' | 'gold_247'
+  >('hub');
   const [activeSession, setActiveSession] = useState<ActivePlayerSession | null>(null);
 
   const [showCourseModal, setShowCourseModal] = useState(false);
   const [showStreakModal, setShowStreakModal] = useState(false);
   const [showCountdownModal, setShowCountdownModal] = useState(false);
   const [nowMillis, setNowMillis] = useState(() => Date.now());
+
+  const [deferredInstallPrompt, setDeferredInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [isInstalledPwa, setIsInstalledPwa] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return Boolean(window.matchMedia?.('(display-mode: standalone)').matches);
+  });
+
+  const realtime = useMemo(() => new MiloRealtimeClient(), []);
+  const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('offline');
 
   const isDemoMode = demoProgress !== null;
   const progress = demoProgress ?? realProgress;
@@ -85,7 +111,38 @@ export function App() {
     return () => clearInterval(t);
   }, []);
 
-  // Theme class
+  // PWA install prompt listener
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setIsInstalledPwa(true);
+      setDeferredInstallPrompt(null);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  // Connect live WebSocket whenever signed in
+  useEffect(() => {
+    const unsub = realtime.subscribeStatus(setWsStatus);
+    if (authToken && !isDemoMode && cloudConfigured) {
+      realtime.connect(authToken);
+    } else {
+      realtime.disconnect();
+    }
+    return () => {
+      unsub();
+    };
+  }, [realtime, authToken, isDemoMode, cloudConfigured]);
+
+  // Theme class + unlocked Gem Shop theme attribute
   useEffect(() => {
     const root = document.documentElement;
     const prefersLight =
@@ -94,7 +151,8 @@ export function App() {
       progress.darkThemePref === false || (progress.darkThemePref === null && prefersLight);
     if (useLight) root.classList.add('light');
     else root.classList.remove('light');
-  }, [progress.darkThemePref]);
+    root.dataset.miloTheme = progress.equippedThemeId || 'midnight_cobalt';
+  }, [progress.darkThemePref, progress.equippedThemeId]);
 
   // Initial load: catalog, schools, cloud account check, and course units
   useEffect(() => {
@@ -210,6 +268,7 @@ export function App() {
   );
 
   const allLessons = useMemo(() => units.flatMap((u) => u.lessons), [units]);
+  const arcadePool = useMemo(() => buildUnlimitedPool(units, null), [units]);
 
   const countdownShort = useMemo(() => {
     const rem = Math.max(0, progress.examTargetEpochMillis - nowMillis);
@@ -397,8 +456,10 @@ export function App() {
   const navItems: { id: TabId; label: string; Icon: typeof Compass }[] = [
     { id: 'path', label: 'Path', Icon: Compass },
     { id: 'practice', label: 'Practice', Icon: Dumbbell },
+    { id: 'arcade', label: 'Arcade', Icon: Gamepad2 },
     { id: 'tests', label: 'Tests', Icon: ClipboardCheck },
     { id: 'leagues', label: 'Leagues', Icon: Trophy },
+    { id: 'shop', label: 'Shop', Icon: ShoppingBag },
     { id: 'settings', label: 'Settings', Icon: Settings },
   ];
 
@@ -496,6 +557,7 @@ export function App() {
                   type="button"
                   onClick={() => {
                     setActiveSession(null);
+                    if (id === 'arcade') setArcadeInitialMode('hub');
                     setTab(id);
                   }}
                   className={`flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-extrabold transition ${
@@ -541,8 +603,11 @@ export function App() {
 
                 <button
                   type="button"
-                  onClick={() => setShowStreakModal(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-1 text-xs font-extrabold"
+                  onClick={() => {
+                    setActiveSession(null);
+                    setTab('shop');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-1 text-xs font-extrabold hover:border-cyan-400"
                 >
                   <Gem className="h-3.5 w-3.5 text-cyan-400" />
                   {progress.gems}
@@ -645,6 +710,42 @@ export function App() {
                         unitMiniTestId: unit.id,
                       });
                     }}
+                    onClaimChest={(chestId, gems) => {
+                      mutateProgress((p) => {
+                        if (p.claimedChestIds.includes(chestId)) return p;
+                        return {
+                          ...p,
+                          gems: p.gems + gems,
+                          claimedChestIds: [...p.claimedChestIds, chestId],
+                        };
+                      });
+                    }}
+                  />
+                )}
+
+                {tab === 'arcade' && (
+                  <ArcadePage
+                    key={arcadeInitialMode}
+                    course={activeCourse}
+                    units={units}
+                    progress={progress}
+                    questionPool={arcadePool}
+                    authToken={isDemoMode ? null : authToken}
+                    realtime={realtime}
+                    wsStatus={wsStatus}
+                    initialMode={arcadeInitialMode}
+                    onLocalReward={(xp, gems) =>
+                      mutateProgress((p) => ({
+                        ...p,
+                        totalXp: p.totalXp + xp,
+                        weeklyXp: p.weeklyXp + xp,
+                        gems: p.gems + gems,
+                      }))
+                    }
+                    onSyncServerProgress={(next) => {
+                      const saved = saveProgressToVault(next);
+                      setRealProgress(saved);
+                    }}
                   />
                 )}
 
@@ -736,7 +837,72 @@ export function App() {
                   />
                 )}
 
-                {tab === 'leagues' && <LeaguesPage progress={progress} authToken={authToken} />}
+                {tab === 'leagues' && (
+                  <LeaguesPage
+                    progress={progress}
+                    authToken={isDemoMode ? null : authToken}
+                    onJumpToMultiplayer={() => {
+                      setArcadeInitialMode('multiplayer');
+                      setTab('arcade');
+                    }}
+                  />
+                )}
+
+                {tab === 'shop' && (
+                  <ShopPage
+                    progress={progress}
+                    isSignedIn={Boolean(authToken)}
+                    isDemoMode={isDemoMode}
+                    onPurchaseItem={async (itemId) => {
+                      if (authToken && !isDemoMode && cloudConfigured) {
+                        const updated = await purchaseShopItem(authToken, itemId);
+                        const saved = saveProgressToVault(updated);
+                        setRealProgress(saved);
+                        return;
+                      }
+                      const item = getShopItem(itemId);
+                      if (!item) throw new Error('Item not found.');
+                      if (progress.gems < item.cost) {
+                        throw new Error(`Need ${item.cost} Gems (you have ${progress.gems}).`);
+                      }
+                      mutateProgress((p) => {
+                        if (item.category === 'powerup' && item.id === 'streak_freeze') {
+                          if (p.streakFreezes >= 2) return p;
+                          return {
+                            ...p,
+                            gems: p.gems - item.cost,
+                            streakFreezes: p.streakFreezes + 1,
+                          };
+                        }
+                        if (p.ownedItems.includes(item.id) || p.gems < item.cost) return p;
+                        return {
+                          ...p,
+                          gems: p.gems - item.cost,
+                          ownedItems: [...p.ownedItems, item.id],
+                          equippedThemeId: item.category === 'theme' ? item.id : p.equippedThemeId,
+                          equippedCharacterId:
+                            item.category === 'character' ? item.id : p.equippedCharacterId,
+                          equippedSledId: item.category === 'sled' ? item.id : p.equippedSledId,
+                        };
+                      });
+                    }}
+                    onEquipItem={async (category, itemId) => {
+                      if (authToken && !isDemoMode && cloudConfigured) {
+                        const updated = await equipShopItem(authToken, category, itemId);
+                        const saved = saveProgressToVault(updated);
+                        setRealProgress(saved);
+                        return;
+                      }
+                      mutateProgress((p) => ({
+                        ...p,
+                        equippedThemeId: category === 'theme' ? itemId : p.equippedThemeId,
+                        equippedCharacterId:
+                          category === 'character' ? itemId : p.equippedCharacterId,
+                        equippedSledId: category === 'sled' ? itemId : p.equippedSledId,
+                      }));
+                    }}
+                  />
+                )}
 
                 {tab === 'settings' && (
                   <SettingsPage
@@ -794,6 +960,17 @@ export function App() {
                         });
                       }
                     }}
+                    canInstallPwa={Boolean(deferredInstallPrompt)}
+                    isInstalledPwa={isInstalledPwa}
+                    onInstallPwa={async () => {
+                      if (!deferredInstallPrompt) return;
+                      await deferredInstallPrompt.prompt();
+                      const res = await deferredInstallPrompt.userChoice;
+                      if (res.outcome === 'accepted') {
+                        setIsInstalledPwa(true);
+                        setDeferredInstallPrompt(null);
+                      }
+                    }}
                   />
                 )}
               </>
@@ -804,15 +981,18 @@ export function App() {
 
       {/* Mobile Bottom Nav */}
       {!activeSession && (
-        <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-[var(--milo-border)] bg-[var(--milo-surface)]/95 px-2 py-2 backdrop-blur-md md:hidden">
+        <nav className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around overflow-x-auto border-t border-[var(--milo-border)] bg-[var(--milo-surface)]/95 px-1 py-1.5 backdrop-blur-md md:hidden">
           {navItems.map(({ id, label, Icon }) => {
             const active = tab === id;
             return (
               <button
                 key={id}
                 type="button"
-                onClick={() => setTab(id)}
-                className={`flex flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] font-extrabold ${
+                onClick={() => {
+                  if (id === 'arcade') setArcadeInitialMode('hub');
+                  setTab(id);
+                }}
+                className={`flex shrink-0 flex-col items-center gap-0.5 rounded-xl px-2 py-1 text-[10px] font-extrabold ${
                   active ? 'text-[#38BDF8]' : 'text-[var(--milo-text-muted)]'
                 }`}
               >

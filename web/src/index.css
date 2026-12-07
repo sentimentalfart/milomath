@@ -10,6 +10,9 @@
   --milo-text: #f8fafc;
   --milo-text-secondary: #cbd5e1;
   --milo-text-muted: #94a3b8;
+  --milo-accent: #2563eb;
+  --milo-accent-soft: rgba(37, 99, 235, 0.16);
+  --milo-accent-glow: rgba(56, 189, 248, 0.14);
 }
 
 html.light {
@@ -22,6 +25,72 @@ html.light {
   --milo-text: #0f172a;
   --milo-text-secondary: #334155;
   --milo-text-muted: #64748b;
+  --milo-accent-glow: rgba(37, 99, 235, 0.08);
+}
+
+html[data-milo-theme='neon_arcade'] {
+  --milo-accent: #06b6d4;
+  --milo-accent-soft: rgba(6, 182, 212, 0.18);
+  --milo-accent-glow: rgba(236, 72, 153, 0.16);
+}
+
+html[data-milo-theme='neon_arcade']:not(.light) {
+  --milo-bg: #070615;
+  --milo-surface: #110f29;
+  --milo-surface-elevated: #19173d;
+  --milo-border: #322c6b;
+}
+
+html[data-milo-theme='emerald_forest'] {
+  --milo-accent: #10b981;
+  --milo-accent-soft: rgba(16, 185, 129, 0.18);
+  --milo-accent-glow: rgba(52, 211, 153, 0.16);
+}
+
+html[data-milo-theme='emerald_forest']:not(.light) {
+  --milo-bg: #05130f;
+  --milo-surface: #0b1f19;
+  --milo-surface-elevated: #122d24;
+  --milo-border: #1e4a3c;
+}
+
+html[data-milo-theme='sunset_gold'] {
+  --milo-accent: #f59e0b;
+  --milo-accent-soft: rgba(245, 158, 11, 0.18);
+  --milo-accent-glow: rgba(251, 113, 133, 0.16);
+}
+
+html[data-milo-theme='sunset_gold']:not(.light) {
+  --milo-bg: #140b09;
+  --milo-surface: #211310;
+  --milo-surface-elevated: #2e1b17;
+  --milo-border: #4d2c24;
+}
+
+html[data-milo-theme='arctic_frost'] {
+  --milo-accent: #0ea5e9;
+  --milo-accent-soft: rgba(14, 165, 233, 0.2);
+  --milo-accent-glow: rgba(186, 230, 253, 0.16);
+}
+
+html[data-milo-theme='arctic_frost']:not(.light) {
+  --milo-bg: #06121c;
+  --milo-surface: #0c1f2e;
+  --milo-surface-elevated: #142c40;
+  --milo-border: #234966;
+}
+
+html[data-milo-theme='royal_amethyst'] {
+  --milo-accent: #8b5cf6;
+  --milo-accent-soft: rgba(139, 92, 246, 0.2);
+  --milo-accent-glow: rgba(192, 132, 252, 0.16);
+}
+
+html[data-milo-theme='royal_amethyst']:not(.light) {
+  --milo-bg: #0d0818;
+  --milo-surface: #170f2b;
+  --milo-surface-elevated: #22173d;
+  --milo-border: #3a2769;
 }
 
 body {
@@ -32,6 +101,8 @@ body {
     -apple-system,
     sans-serif;
   background-color: var(--milo-bg);
+  background-image: radial-gradient(circle at 50% -120px, var(--milo-accent-glow), transparent 60%);
+  background-attachment: fixed;
   color: var(--milo-text);
   -webkit-font-smoothing: antialiased;
 }
