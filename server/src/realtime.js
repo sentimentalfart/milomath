@@ -26,6 +26,11 @@ const ALLOWED_REACTIONS = new Set([
 
 const GOLD_ROUND_DURATION_MS = 180_000;
 const ROOM_IDLE_TTL_MS = 600_000;
+const MAX_ROOMS_PER_TYPE = 100;
+const MAX_WAITING_ROOMS_PER_USER = 2;
+const MAX_SOCKETS_PER_USER = 4;
+const WS_RATE_WINDOW_MS = 10_000;
+const WS_MAX_MESSAGES_PER_WINDOW = 35;
 
 function safeJsonParse(raw, fallback = null) {
   try {
@@ -33,6 +38,33 @@ function safeJsonParse(raw, fallback = null) {
   } catch {
     return fallback;
   }
+}
+
+function sanitizeRoomQuestions(rawQuestions) {
+  if (!Array.isArray(rawQuestions)) return [];
+  const out = [];
+  for (const q of rawQuestions.slice(0, 15)) {
+    if (!q || typeof q !== 'object' || Array.isArray(q)) continue;
+    const prompt = String(q.prompt || '').trim().slice(0, 400);
+    const correctAnswer = String(q.correctAnswer || '').trim().slice(0, 120);
+    if (!prompt || !correctAnswer) continue;
+    const choices = Array.isArray(q.choices)
+      ? q.choices.slice(0, 6).map((c) => String(c || '').trim().slice(0, 120)).filter(Boolean)
+      : [];
+    out.push({
+      id: String(q.id || `q_${out.length + 1}`).slice(0, 60),
+      unitId: Number.isFinite(Number(q.unitId)) ? Number(q.unitId) : 0,
+      standardCode: String(q.standardCode || '').slice(0, 32),
+      kind: q.kind === 'free_response' ? 'free_response' : 'multiple_choice',
+      prompt,
+      choices,
+      correctAnswer,
+      calculatorAllowed: Boolean(q.calculatorAllowed),
+      hint: String(q.hint || '').slice(0, 240),
+      explanation: String(q.explanation || '').slice(0, 400),
+    });
+  }
+  return out;
 }
 
 function generateRoomCode(existingRooms) {
@@ -137,6 +169,59 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
         if (ws.readyState === 1) ws.send(msg);
       }
     }
+  }
+
+  function relayChatMessage({ senderProfile, channel, friendUserId, cleanText }) {
+    const normalizedChannel = channel === 'dm' ? 'dm' : 'lounge';
+    let recipientId = null;
+    let channelKey = 'lounge';
+
+    if (normalizedChannel === 'dm') {
+      recipientId = Number(friendUserId);
+      if (!Number.isInteger(recipientId) || recipientId <= 0) {
+        return { ok: false, status: 400, error: 'Valid friendUserId required.' };
+      }
+      const isFriend = db
+        .prepare(
+          `SELECT id FROM friendships
+           WHERE status = 'accepted' AND ((requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?))`
+        )
+        .get(senderProfile.userId, recipientId, recipientId, senderProfile.userId);
+      if (!isFriend) {
+        return {
+          ok: false,
+          status: 403,
+          error: 'You can only send Direct Messages to accepted friends.',
+        };
+      }
+      const low = Math.min(senderProfile.userId, recipientId);
+      const high = Math.max(senderProfile.userId, recipientId);
+      channelKey = `dm_${low}_${high}`;
+    }
+
+    const outgoingMsg = {
+      id: crypto.randomUUID(),
+      channel: normalizedChannel,
+      channelKey,
+      senderId: senderProfile.userId,
+      recipientId,
+      senderUsername: senderProfile.username,
+      senderName: senderProfile.displayName,
+      senderChar: senderProfile.characterId || 'milo_classic',
+      body: cleanText,
+      createdAt: Date.now(),
+    };
+
+    if (normalizedChannel === 'dm') {
+      broadcastUsers([senderProfile.userId, recipientId], {
+        type: 'chat:message',
+        message: outgoingMsg,
+      });
+    } else {
+      broadcastAll({ type: 'chat:message', message: outgoingMsg });
+    }
+
+    return { ok: true, message: outgoingMsg };
   }
 
   function serializeChessList() {
@@ -385,6 +470,11 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
     httpServer.on('upgrade', (req, socket, head) => {
       try {
         const origin = req.headers.origin;
+        if (process.env.NODE_ENV === 'production' && (!origin || !allowedOrigins.includes(origin))) {
+          socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+          socket.destroy();
+          return;
+        }
         if (origin && allowedOrigins.length > 0 && !allowedOrigins.includes(origin)) {
           socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
           socket.destroy();
@@ -396,47 +486,115 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
           socket.destroy();
           return;
         }
-        const token = url.searchParams.get('token') || '';
-        const auth = verifyAuthToken(token);
-        const profile = loadUserProfile(auth.userId);
-        if (!profile) {
-          socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-          socket.destroy();
-          return;
-        }
 
         wss.handleUpgrade(req, socket, head, (ws) => {
-          ws.userProfile = profile;
+          ws.authenticated = false;
+          ws.userProfile = null;
           ws.lastBossHitAt = 0;
           ws.lastGoldTickAt = 0;
+          ws.msgWindowStart = Date.now();
+          ws.msgCount = 0;
           ws.currentRoomCode = null;
           wss.emit('connection', ws, req);
         });
       } catch {
-        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
         socket.destroy();
       }
     });
 
     wss.on('connection', (ws) => {
-      const profile = ws.userProfile;
-      let set = socketsByUser.get(profile.userId);
-      if (!set) {
-        set = new Set();
-        socketsByUser.set(profile.userId, set);
-      }
-      set.add(ws);
-
-      sendToSocket(ws, {
-        type: 'hello',
-        overview: getOverview(),
-      });
+      const authTimer = setTimeout(() => {
+        if (!ws.authenticated) {
+          try {
+            ws.close(4001, 'Authentication timeout');
+          } catch {
+            // ignore
+          }
+        }
+      }, 5000);
+      if (typeof authTimer.unref === 'function') authTimer.unref();
 
       ws.on('message', (rawBuf) => {
-        const msg = safeJsonParse(rawBuf.toString('utf8'));
-        if (!msg || typeof msg !== 'object') return;
-        const freshProfile = loadUserProfile(profile.userId) || profile;
         const now = Date.now();
+        if (now - ws.msgWindowStart > WS_RATE_WINDOW_MS) {
+          ws.msgWindowStart = now;
+          ws.msgCount = 0;
+        }
+        ws.msgCount += 1;
+        if (ws.msgCount > WS_MAX_MESSAGES_PER_WINDOW) {
+          try {
+            ws.close(4029, 'Rate limit exceeded');
+          } catch {
+            // ignore
+          }
+          return;
+        }
+
+        const msg = safeJsonParse(rawBuf.toString('utf8'));
+        if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
+
+        if (!ws.authenticated) {
+          if (msg.type !== 'auth') {
+            sendToSocket(ws, { type: 'auth:error', error: 'Authenticate first.' });
+            try {
+              ws.close(4001, 'Authentication required');
+            } catch {
+              // ignore
+            }
+            return;
+          }
+          try {
+            const auth = verifyAuthToken(String(msg.token || ''));
+            const profile = loadUserProfile(auth.userId);
+            if (!profile) {
+              throw new Error('Account not found');
+            }
+            clearTimeout(authTimer);
+            ws.authenticated = true;
+            ws.userProfile = profile;
+
+            let set = socketsByUser.get(profile.userId);
+            if (!set) {
+              set = new Set();
+              socketsByUser.set(profile.userId, set);
+            }
+            while (set.size >= MAX_SOCKETS_PER_USER) {
+              const oldest = set.values().next().value;
+              set.delete(oldest);
+              try {
+                oldest?.close(4000, 'Session limit reached');
+              } catch {
+                // ignore
+              }
+            }
+            set.add(ws);
+
+            sendToSocket(ws, {
+              type: 'hello',
+              overview: getOverview(),
+            });
+          } catch {
+            sendToSocket(ws, { type: 'auth:error', error: 'Invalid or expired session.' });
+            try {
+              ws.close(4001, 'Unauthorized');
+            } catch {
+              // ignore
+            }
+          }
+          return;
+        }
+
+        const profile = ws.userProfile;
+        const freshProfile = loadUserProfile(profile.userId);
+        if (!freshProfile) {
+          try {
+            ws.close(4001, 'Account unavailable');
+          } catch {
+            // ignore
+          }
+          return;
+        }
 
         switch (msg.type) {
           case 'ping': {
@@ -519,23 +677,40 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
           }
 
           case 'room:create': {
+            if (rooms.size >= MAX_ROOMS_PER_TYPE) {
+              sendToSocket(ws, { type: 'room:error', error: 'Server room capacity reached.' });
+              return;
+            }
+            let hostedCount = 0;
+            for (const existing of rooms.values()) {
+              if (existing.hostUserId === freshProfile.userId && existing.status === 'lobby') {
+                hostedCount += 1;
+              }
+            }
+            if (hostedCount >= MAX_WAITING_ROOMS_PER_USER) {
+              sendToSocket(ws, { type: 'room:error', error: 'Close an existing lobby first.' });
+              return;
+            }
             if (ws.currentRoomCode && rooms.has(ws.currentRoomCode)) {
               const old = rooms.get(ws.currentRoomCode);
               old.players.delete(freshProfile.userId);
               broadcastRoom(old, { type: 'room:state', room: serializeRoom(old) });
             }
-            const rawQuestions = Array.isArray(msg.questions) ? msg.questions.slice(0, 15) : [];
+            const rawQuestions = sanitizeRoomQuestions(msg.questions);
             if (rawQuestions.length === 0) {
               sendToSocket(ws, { type: 'room:error', error: 'Room needs at least 1 math question.' });
               return;
             }
+            const rawTopic = String(msg.topicLabel || 'Mixed Math Arena').slice(0, 60);
+            const topicCheck = moderateChatMessage(rawTopic);
+            const topicLabel = topicCheck.ok ? topicCheck.cleanText : 'Mixed Math Arena';
             const code = generateRoomCode(rooms);
             const room = {
               code,
               hostUserId: freshProfile.userId,
               hostName: freshProfile.displayName,
               courseId: String(msg.courseId || 'math_7_8').slice(0, 40),
-              topicLabel: String(msg.topicLabel || 'Mixed Math Arena').slice(0, 60),
+              topicLabel,
               isPublic: msg.isPublic !== false,
               status: 'lobby',
               startedAt: null,
@@ -658,7 +833,9 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
             const code = String(msg.code || ws.currentRoomCode || '').trim().toUpperCase();
             const room = rooms.get(code);
             const reaction = String(msg.reaction || '');
-            if (!room || !ALLOWED_REACTIONS.has(reaction)) return;
+            if (!room || !room.players.has(freshProfile.userId) || !ALLOWED_REACTIONS.has(reaction)) {
+              return;
+            }
             room.updatedAt = now;
             room.reactions.push({
               id: `${now}_${freshProfile.userId}`,
@@ -679,6 +856,18 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
           }
 
           case 'chess:create': {
+            if (chessRooms.size >= MAX_ROOMS_PER_TYPE) {
+              sendToSocket(ws, { type: 'chess:error', error: 'Chess table limit reached.' });
+              return;
+            }
+            let waitingTables = 0;
+            for (const c of chessRooms.values()) {
+              if (c.whiteUserId === freshProfile.userId && c.status === 'waiting') waitingTables += 1;
+            }
+            if (waitingTables >= MAX_WAITING_ROOMS_PER_USER) {
+              sendToSocket(ws, { type: 'chess:error', error: 'Close an open waiting table first.' });
+              return;
+            }
             const timeSec = [0, 300, 600].includes(Number(msg.timeControlSec))
               ? Number(msg.timeControlSec)
               : 300;
@@ -769,11 +958,14 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
                 return;
               }
             }
+            const promo = ['q', 'r', 'b', 'n'].includes(String(msg.promotion || 'q'))
+              ? String(msg.promotion || 'q')
+              : 'q';
             try {
               const mv = room.chess.move({
                 from: String(msg.from || ''),
                 to: String(msg.to || ''),
-                promotion: String(msg.promotion || 'q'),
+                promotion: promo,
               });
               room.moves.push(mv.san);
               room.lastMove = { from: mv.from, to: mv.to };
@@ -804,6 +996,12 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
             const code = String(msg.code || ws.currentChessCode || '').trim().toUpperCase();
             const room = chessRooms.get(code);
             if (!room || room.status === 'finished') return;
+            if (
+              freshProfile.userId !== room.whiteUserId &&
+              freshProfile.userId !== room.blackUserId
+            ) {
+              return;
+            }
             room.status = 'finished';
             room.winner = freshProfile.userId === room.whiteUserId ? 'b' : 'w';
             broadcastUsers([room.whiteUserId, room.blackUserId], {
@@ -818,6 +1016,12 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
             const room = chessRooms.get(code);
             const reaction = String(msg.reaction || '');
             if (!room || !ALLOWED_REACTIONS.has(reaction)) return;
+            if (
+              freshProfile.userId !== room.whiteUserId &&
+              freshProfile.userId !== room.blackUserId
+            ) {
+              return;
+            }
             room.reactions.push({
               id: `${now}_${freshProfile.userId}`,
               displayName: freshProfile.displayName,
@@ -852,10 +1056,26 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
           }
 
           case 'duel:create': {
+            if (duelRooms.size >= MAX_ROOMS_PER_TYPE) {
+              sendToSocket(ws, { type: 'duel:error', error: 'Duel arena limit reached.' });
+              return;
+            }
+            let waitingDuels = 0;
+            for (const d of duelRooms.values()) {
+              if (d.players[0]?.userId === freshProfile.userId && d.status === 'waiting') {
+                waitingDuels += 1;
+              }
+            }
+            if (waitingDuels >= MAX_WAITING_ROOMS_PER_USER) {
+              sendToSocket(ws, { type: 'duel:error', error: 'Close an open duel lobby first.' });
+              return;
+            }
+            const rawDuelTopic = String(msg.topicLabel || 'Wizard Duel').slice(0, 60);
+            const duelTopicCheck = moderateChatMessage(rawDuelTopic);
             const code = generateRoomCode(duelRooms);
             const room = {
               code,
-              topicLabel: String(msg.topicLabel || 'Wizard Duel').slice(0, 60),
+              topicLabel: duelTopicCheck.ok ? duelTopicCheck.cleanText : 'Wizard Duel',
               isPublic: msg.isPublic !== false,
               status: 'waiting',
               turnUserId: freshProfile.userId,
@@ -959,7 +1179,9 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
             ws.currentDuelCode = null;
             if (code && duelRooms.has(code)) {
               const r = duelRooms.get(code);
-              if (r.status === 'waiting') duelRooms.delete(code);
+              if (r.status === 'waiting' && r.players[0]?.userId === freshProfile.userId) {
+                duelRooms.delete(code);
+              }
               broadcastAll({ type: 'duel:list', rooms: serializeDuelList() });
             }
             break;
@@ -974,6 +1196,18 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
           }
 
           case 'puffer:create': {
+            if (pufferRooms.size >= MAX_ROOMS_PER_TYPE) {
+              sendToSocket(ws, { type: 'puffer:error', error: 'Puffer Party room limit reached.' });
+              return;
+            }
+            let waitingPuffers = 0;
+            for (const p of pufferRooms.values()) {
+              if (p.hostUserId === freshProfile.userId && p.status === 'waiting') waitingPuffers += 1;
+            }
+            if (waitingPuffers >= MAX_WAITING_ROOMS_PER_USER) {
+              sendToSocket(ws, { type: 'puffer:error', error: 'Close an open party first.' });
+              return;
+            }
             const code = generateRoomCode(pufferRooms);
             const room = {
               code,
@@ -1069,6 +1303,13 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
             if (!player) return;
 
             const ans = String(msg.answerText || '').trim().slice(0, 48);
+            if (ans && !msg.isMathPass) {
+              const ansMod = moderateChatMessage(ans);
+              if (!ansMod.ok) {
+                sendToSocket(ws, { type: 'puffer:error', error: ansMod.reason });
+                return;
+              }
+            }
             const meterGain = Math.min(60, Math.max(15, Number(msg.meterGain) || 25));
             if (ans && !msg.isMathPass) {
               room.usedAnswers.push(ans.toLowerCase());
@@ -1103,6 +1344,7 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
             const code = String(msg.code || ws.currentPufferCode || '').trim().toUpperCase();
             const room = pufferRooms.get(code);
             if (!room || room.status !== 'playing') return;
+            if (!room.players.some((p) => p.userId === freshProfile.userId)) return;
             if (now < room.fuseEndsAt - 800) return;
             const holder = room.players.find((p) => p.userId === room.activeUserId);
             if (!holder) return;
@@ -1145,7 +1387,7 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
           }
 
           // ------------------------------------------------------------------
-          // Moderated Friendly Chat (Lounge + Friend Direct Messages)
+          // Ephemeral Moderated Friendly Chat (Broadcast Only — Zero Storage)
           // ------------------------------------------------------------------
           case 'chat:send': {
             if (ws.lastChatAt && now - ws.lastChatAt < 1100) {
@@ -1162,57 +1404,14 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
               return;
             }
 
-            const channel = msg.channel === 'dm' ? 'dm' : 'lounge';
-            let recipientId = null;
-            let channelKey = 'lounge';
-            if (channel === 'dm') {
-              recipientId = Number(msg.friendUserId);
-              if (!Number.isInteger(recipientId) || recipientId <= 0) return;
-              const isFriend = db
-                .prepare(
-                  `SELECT id FROM friendships
-                   WHERE status = 'accepted' AND ((requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?))`
-                )
-                .get(freshProfile.userId, recipientId, recipientId, freshProfile.userId);
-              if (!isFriend) {
-                sendToSocket(ws, {
-                  type: 'chat:blocked',
-                  reason: 'You can only send Direct Messages to accepted friends.',
-                });
-                return;
-              }
-              const low = Math.min(freshProfile.userId, recipientId);
-              const high = Math.max(freshProfile.userId, recipientId);
-              channelKey = `dm_${low}_${high}`;
-            }
-
-            const info = db
-              .prepare(
-                `INSERT INTO chat_messages (channel_key, sender_id, recipient_id, body, created_at)
-                 VALUES (?, ?, ?, ?, ?)`
-              )
-              .run(channelKey, freshProfile.userId, recipientId, mod.cleanText, now);
-
-            const outgoingMsg = {
-              id: Number(info.lastInsertRowid),
-              channel,
-              channelKey,
-              senderId: freshProfile.userId,
-              recipientId,
-              senderUsername: freshProfile.username,
-              senderName: freshProfile.displayName,
-              senderChar: freshProfile.characterId,
-              body: mod.cleanText,
-              createdAt: now,
-            };
-
-            if (channel === 'dm') {
-              broadcastUsers([freshProfile.userId, recipientId], {
-                type: 'chat:message',
-                message: outgoingMsg,
-              });
-            } else {
-              broadcastAll({ type: 'chat:message', message: outgoingMsg });
+            const relayed = relayChatMessage({
+              senderProfile: freshProfile,
+              channel: msg.channel,
+              friendUserId: msg.friendUserId,
+              cleanText: mod.cleanText,
+            });
+            if (!relayed.ok) {
+              sendToSocket(ws, { type: 'chat:blocked', reason: relayed.error });
             }
             break;
           }
@@ -1223,20 +1422,23 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
       });
 
       ws.on('close', () => {
-        const userSet = socketsByUser.get(profile.userId);
+        clearTimeout(authTimer);
+        if (!ws.authenticated || !ws.userProfile) return;
+        const uid = ws.userProfile.userId;
+        const userSet = socketsByUser.get(uid);
         if (userSet) {
           userSet.delete(ws);
           if (userSet.size === 0) {
-            socketsByUser.delete(profile.userId);
+            socketsByUser.delete(uid);
           }
         }
         if (ws.currentRoomCode && rooms.has(ws.currentRoomCode)) {
           const room = rooms.get(ws.currentRoomCode);
-          room.players.delete(profile.userId);
+          room.players.delete(uid);
           if (room.players.size === 0) {
             rooms.delete(ws.currentRoomCode);
           } else {
-            if (room.hostUserId === profile.userId) {
+            if (room.hostUserId === uid) {
               const nextHost = room.players.values().next().value;
               if (nextHost) {
                 room.hostUserId = nextHost.userId;
@@ -1262,5 +1464,6 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
     close,
     getOnlineUserIds,
     getOverview,
+    relayChatMessage,
   };
 }

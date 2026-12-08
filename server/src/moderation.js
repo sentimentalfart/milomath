@@ -82,11 +82,23 @@ const BLOCKED_PHRASES = [
   'tiktok',
 ];
 
+const MASKED_PROFANITY_PATTERNS = [
+  /\bf[*!@#$%^&?_.-]{1,2}ck\b/i,
+  /\bs[*!@#$%^&?_.-]{1,2}it\b/i,
+  /\bsh[*!@#$%^&?_.-]t\b/i,
+  /\bb[*!@#$%^&?_.-]tch\b/i,
+  /\bd[*!@#$%^&?_.-]ck\b/i,
+  /\bc[*!@#$%^&?_.-]nt\b/i,
+  /\bp[*!@#$%^&?_.-]ssy\b/i,
+  /\ba[*$]{2}\b/i,
+];
+
 function normalizeLeetspeak(input) {
   return input
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f\u200B-\u200D\uFEFF]/g, '')
     .toLowerCase()
-    .replace(/[\u200B-\u200D\uFEFF]/g, '')
-    .replace(/([a-z0-9])!([a-z0-9])/g, '$1i$2')
+    .replace(/([a-z0-9])[!*]+([a-z0-9])/g, '$1i$2')
     .replace(/@/g, 'a')
     .replace(/4/g, 'a')
     .replace(/3/g, 'e')
@@ -109,19 +121,33 @@ export function moderateChatMessage(rawText) {
     return { ok: false, reason: 'Keep messages under 240 characters.' };
   }
 
-  const lower = cleanText.toLowerCase();
+  const lower = cleanText
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f\u200B-\u200D\uFEFF]/g, '')
+    .toLowerCase();
   const normalized = normalizeLeetspeak(cleanText);
 
   // Block URLs, emails, and phone-number patterns to keep student accounts safe
   if (
-    /https?:\/\/|www\.|\.(com|net|org|io|gg|xyz|tv|me)\b/i.test(lower) ||
+    /https?:\/\/|www\.|\.(com|net|org|io|gg|xyz|tv|me|ly|co|app|dev|info|biz|site|online|uk|ru)\b/i.test(
+      lower
+    ) ||
     /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(lower) ||
     /\b\d{3}[-.\s]?\d{3}[-.\s]?\d{4}\b/.test(lower)
   ) {
     return {
       ok: false,
-      reason: 'Links, emails, and phone numbers are blocked in MiloMath Chat.',
+      reason: 'Links, emails, and phone numbers are blocked in MiloMath.',
     };
+  }
+
+  for (const pat of MASKED_PROFANITY_PATTERNS) {
+    if (pat.test(lower)) {
+      return {
+        ok: false,
+        reason: 'Keep MiloMath friendly! Bad words and mean language are blocked.',
+      };
+    }
   }
 
   for (const phrase of BLOCKED_PHRASES) {
@@ -153,7 +179,16 @@ export function moderateChatMessage(rawText) {
   }
 
   const collapsedAll = normalized.replace(/[^a-z]/g, '');
-  for (const bad of ['fuck', 'shit', 'bitch', 'nigger', 'nigga', 'faggot', 'cunt', 'killyourself']) {
+  for (const bad of [
+    'fuck',
+    'shit',
+    'bitch',
+    'nigger',
+    'nigga',
+    'faggot',
+    'cunt',
+    'killyourself',
+  ]) {
     if (collapsedAll.includes(bad)) {
       return {
         ok: false,

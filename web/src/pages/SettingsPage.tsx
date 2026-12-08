@@ -1,17 +1,29 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Cloud,
+  Copy,
   Download,
-  FlaskConical,
+  KeyRound,
   LogOut,
   Moon,
+  Plus,
   School,
+  Shield,
   Smartphone,
   Sun,
+  Trash2,
   UserCheck,
+  Users,
 } from 'lucide-react';
-import type { CourseSpec, PaceSummary, SchoolProfile, UserProgressSnapshot } from '../types/models';
+import { createAdminInvite, fetchAdminInvites, revokeAdminInvite } from '../engine/apiClient';
+import type {
+  AdminInvitesOverview,
+  CourseSpec,
+  PaceSummary,
+  SchoolProfile,
+  UserProgressSnapshot,
+} from '../types/models';
 
 const GRADE_CHOICES = [
   'Kindergarten',
@@ -30,9 +42,9 @@ export function SettingsPage({
   course,
   school,
   pace,
-  isDemoMode,
   isSignedIn,
-  onSetDemoMode,
+  isAdmin,
+  authToken,
   onSignOut,
   onUpdateProfile,
   onOpenCourseSchoolPicker,
@@ -48,9 +60,9 @@ export function SettingsPage({
   course: CourseSpec | undefined;
   school: SchoolProfile | undefined;
   pace: PaceSummary;
-  isDemoMode: boolean;
   isSignedIn: boolean;
-  onSetDemoMode: (enabled: boolean) => void;
+  isAdmin: boolean;
+  authToken: string | null;
   onSignOut: () => void;
   onUpdateProfile: (displayName: string, gradeLevelLabel: string, dailyGoalMinutes: number) => void;
   onOpenCourseSchoolPicker: () => void;
@@ -67,6 +79,78 @@ export function SettingsPage({
   const [goalInput, setGoalInput] = useState(progress.dailyGoalMinutes || 10);
   const [savedFlag, setSavedFlag] = useState(false);
   const [installTip, setInstallTip] = useState<string | null>(null);
+
+  // Admin invite manager state (only loaded when isAdmin === true)
+  const [adminOverview, setAdminOverview] = useState<AdminInvitesOverview | null>(null);
+  const [inviteNote, setInviteNote] = useState('');
+  const [inviteMaxUses, setInviteMaxUses] = useState(1);
+  const [inviteHours, setInviteHours] = useState(168);
+  const [freshCode, setFreshCode] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [adminError, setAdminError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const loadAdminOverview = useCallback(async () => {
+    if (!isAdmin || !authToken) return;
+    try {
+      const ov = await fetchAdminInvites(authToken);
+      setAdminOverview(ov);
+      setNowMs(Date.now());
+    } catch {
+      // ignore cleanly
+    }
+  }, [isAdmin, authToken]);
+
+  useEffect(() => {
+    if (!isAdmin || !authToken) return;
+    let cancelled = false;
+    fetchAdminInvites(authToken)
+      .then((ov) => {
+        if (!cancelled) {
+          setAdminOverview(ov);
+          setNowMs(Date.now());
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, authToken]);
+
+  const handleGenerateInvite = async () => {
+    if (!authToken || adminBusy) return;
+    setAdminBusy(true);
+    setAdminError(null);
+    setCopiedCode(false);
+    try {
+      const res = await createAdminInvite(authToken, {
+        note: inviteNote.trim(),
+        maxUses: inviteMaxUses,
+        expiresInHours: inviteHours,
+      });
+      setFreshCode(res.code);
+      setInviteNote('');
+      await loadAdminOverview();
+    } catch (err) {
+      setAdminError(err instanceof Error ? err.message : 'Unable to generate invite code.');
+    } finally {
+      setAdminBusy(false);
+    }
+  };
+
+  const handleRevokeInvite = async (inviteId: number) => {
+    if (!authToken || adminBusy) return;
+    setAdminBusy(true);
+    try {
+      await revokeAdminInvite(authToken, inviteId);
+      await loadAdminOverview();
+    } catch {
+      // ignore
+    } finally {
+      setAdminBusy(false);
+    }
+  };
 
   const examDateValue = new Date(progress.examEpochDay * 86_400_000).toISOString().slice(0, 10);
 
@@ -205,30 +289,168 @@ export function SettingsPage({
         </div>
       </div>
 
-      {/* 2. Demo Mode */}
-      <div
-        className={`milo-card space-y-2 rounded-3xl p-5 ${
-          isDemoMode ? 'border-amber-400 bg-amber-500/10' : 'border-purple-500/40'
-        }`}
-      >
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <FlaskConical className="h-5 w-5 text-amber-400" />
-            <div>
-              <div className="text-sm font-extrabold">Demo Mode</div>
-              <div className="text-xs text-[var(--milo-text-muted)]">
-                Let friends try MiloMath with zero cloud or local saves
+      {/* 2. Admin Invite Code Generator (Strictly Visible to Admin Account Only) */}
+      {isAdmin && authToken && (
+        <div className="milo-card space-y-4 rounded-3xl border-amber-400/50 bg-gradient-to-br from-amber-500/10 to-transparent p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-amber-300 uppercase">
+              <Shield className="h-4 w-4" />
+              Admin Invite Generator
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-200">
+              <Users className="h-3 w-3" /> {adminOverview?.users.length ?? 1} Registered
+            </span>
+          </div>
+
+          <p className="text-xs text-[var(--milo-text-secondary)]">
+            New accounts can only join with an invite code you generate here. Unused codes expire
+            automatically and can be revoked anytime.
+          </p>
+
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            <input
+              type="text"
+              maxLength={40}
+              value={inviteNote}
+              onChange={(e) => setInviteNote(e.target.value)}
+              placeholder="Note (e.g. Classmate name)"
+              className="rounded-xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-2 text-xs font-bold"
+            />
+            <select
+              value={inviteMaxUses}
+              onChange={(e) => setInviteMaxUses(Number(e.target.value))}
+              className="rounded-xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-2 text-xs font-bold"
+            >
+              <option value={1}>1 use (Single person)</option>
+              <option value={3}>3 uses</option>
+              <option value={5}>5 uses</option>
+              <option value={10}>10 uses</option>
+            </select>
+            <select
+              value={inviteHours}
+              onChange={(e) => setInviteHours(Number(e.target.value))}
+              className="rounded-xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-2 text-xs font-bold"
+            >
+              <option value={24}>Expires in 24 hours</option>
+              <option value={168}>Expires in 7 days</option>
+              <option value={720}>Expires in 30 days</option>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            disabled={adminBusy}
+            onClick={() => void handleGenerateInvite()}
+            className="milo-tactile-btn inline-flex items-center gap-1.5 rounded-xl border-b-4 border-[#B45309] bg-[#F59E0B] px-4 py-2.5 text-xs font-extrabold text-slate-950 disabled:opacity-45"
+          >
+            <Plus className="h-4 w-4" />
+            {adminBusy ? 'Generating…' : 'Generate Invite Code'}
+          </button>
+
+          {adminError && (
+            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-300">
+              {adminError}
+            </div>
+          )}
+
+          {freshCode && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-emerald-400/60 bg-emerald-500/15 p-3.5">
+              <div>
+                <div className="text-[10px] font-extrabold text-emerald-300 uppercase">
+                  Share this code once (hashed on server)
+                </div>
+                <div className="font-mono-math mt-0.5 text-sm font-black tracking-wider text-white">
+                  {freshCode}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(freshCode);
+                  setCopiedCode(true);
+                }}
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-extrabold text-white"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {copiedCode ? 'Copied!' : 'Copy'}
+              </button>
+            </div>
+          )}
+
+          {adminOverview && adminOverview.invites.length > 0 && (
+            <div className="space-y-2 border-t border-[var(--milo-border)] pt-3">
+              <div className="text-[11px] font-extrabold text-[var(--milo-text-muted)] uppercase">
+                Recent Invite Codes
+              </div>
+              <div className="space-y-1.5">
+                {adminOverview.invites.map((inv) => {
+                  const isRevoked = Boolean(inv.revokedAt);
+                  const isExhausted = inv.usesCount >= inv.maxUses;
+                  const isExpired = Boolean(inv.expiresAt && inv.expiresAt <= nowMs);
+                  const statusLabel = isRevoked
+                    ? 'Revoked'
+                    : isExhausted
+                      ? `Used${inv.usedByUsername ? ` (@${inv.usedByUsername})` : ''}`
+                      : isExpired
+                        ? 'Expired'
+                        : `${inv.usesCount}/${inv.maxUses} uses`;
+                  return (
+                    <div
+                      key={inv.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <KeyRound className="h-3.5 w-3.5 text-amber-400" />
+                        <span className="font-mono-math font-bold">{inv.codePreview}</span>
+                        {inv.note && (
+                          <span className="text-[var(--milo-text-secondary)]">• {inv.note}</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-extrabold text-slate-300">
+                          {statusLabel}
+                        </span>
+                        {!isRevoked && !isExhausted && !isExpired && (
+                          <button
+                            type="button"
+                            onClick={() => void handleRevokeInvite(inv.id)}
+                            className="rounded-lg bg-rose-500/20 p-1 text-rose-300 hover:bg-rose-500/35"
+                            title="Revoke invite code"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-          </div>
-          <input
-            type="checkbox"
-            checked={isDemoMode}
-            onChange={(e) => onSetDemoMode(e.target.checked)}
-            className="h-5 w-5 cursor-pointer accent-amber-500"
-          />
+          )}
+
+          {adminOverview && adminOverview.users.length > 0 && (
+            <div className="space-y-1.5 border-t border-[var(--milo-border)] pt-3">
+              <div className="text-[11px] font-extrabold text-[var(--milo-text-muted)] uppercase">
+                Registered Members ({adminOverview.users.length})
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {adminOverview.users.map((u) => (
+                  <span
+                    key={u.id}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                      u.isAdmin
+                        ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                        : 'border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] text-[var(--milo-text-secondary)]'
+                    }`}
+                  >
+                    @{u.username} {u.isAdmin ? '(Admin)' : ''}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
-      </div>
+      )}
 
       {/* 3. Course & Local School */}
       <div className="milo-card space-y-3 rounded-3xl border-[#2563EB]/40 p-5">

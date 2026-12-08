@@ -7,6 +7,8 @@ Adaptive math learning platform covering **19 complete math courses** from Kinde
 - **Smart Placement & Pretests**: Placement tests include an instant **"I don't know"** skip option so nobody has to guess, and 3-question lesson pretests unlock skipping only when at most 1 question is missed.
 - **Dynamic Procedural Questions**: Freshly generated problem variations and shuffled choices mean answers can't just be memorized across retries.
 - **Teach-First Examples & Show Me How**: Every lesson pairs Watch-First step-by-step worked examples with hints, a collapsible Scientific Calculator (auto-locked on no-calculator fluency skills), an interactive Scratchpad, and direct IXL practice links.
+- **Invite-Only Accounts & 1-Lesson Preview**: Registration is invite-only using admin-generated single/multi-use codes (`MILO-XXXX-XXXX-XXXX`), while guests can try 1 quick 3-question preview lesson before signing in.
+- **Admin Invite Manager**: The sole administrator can generate expiring/revokable invite codes from Settings and view registered member counts.
 - **Real Online Accounts, Friends & Competitive Leagues**: Add classmates as friends, send requests, and compete in Global or Friends weekly leagues built to scale cleanly from 2 to unlimited players with live online status.
 - **Gem Shop, Unlockable Themes, Characters & Reef Fish Skins**: Earn Gems from lessons, Path treasure chests, and games to unlock studio themes, Milo character skins, Streak Freeze Shields, and custom Reef Fish Skins.
 - **AAA Game Studio (5 Flagship Modes + Gems In-Game)**:
@@ -15,7 +17,7 @@ Adaptive math learning platform covering **19 complete math courses** from Kinde
   - **Online Math Chess** (powered by `chess.js` with friend tables, Milo Bot AI, crisp Staunton SVGs, an Equation Power Lock every 3 turns, and Gem Tactical Hints).
   - **Bastion Math Tower Defense** (strategy TD with 4 upgradeable towers, Math Supply Drops, Gem Freeze Novas & Overcharge, and 5-question Math Revive).
   - **Turbo Math Grand Prix** (live online multiplayer & AI highway racing with Nitro streaks and Gem boosters).
-- **Friendly Moderated Chat**: Chat live with classmates in the Study Lounge or private friend DMs with automatic server-side filtering against profanity, bullying, personal info, and web links.
+- **Ephemeral Friendly Moderated Chat**: Live-only Study Lounge and private friend DMs with zero server/database message storage and active filtering against profanity, bullying, personal info, and web links.
 - **Installable Web App (PWA)**: One-tap **Install MiloMath as an App** inside Settings for fullscreen launch on desktop, Chromebook, or mobile.
 
 ## Web Development (`web/`)

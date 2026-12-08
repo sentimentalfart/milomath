@@ -1,4 +1,6 @@
 import type {
+  AdminInviteItem,
+  AdminInvitesOverview,
   ArcadeGameId,
   ArcadeOverview,
   BotRival,
@@ -17,10 +19,10 @@ export function isCloudConfigured(): boolean {
   return API_BASE.length > 0;
 }
 
-export function getWebSocketUrl(token: string): string | null {
-  if (!API_BASE || !token) return null;
+export function getWebSocketUrl(): string | null {
+  if (!API_BASE) return null;
   const wsBase = API_BASE.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
-  return `${wsBase}/ws?token=${encodeURIComponent(token)}`;
+  return `${wsBase}/ws`;
 }
 
 export interface AuthResponse {
@@ -60,12 +62,12 @@ async function apiJson<T>(
 export async function registerAccount(payload: {
   username: string;
   password: string;
+  inviteCode: string;
   displayName: string;
   gradeLevel: string;
   schoolId: string;
   activeCourseId: string;
   dailyGoalMinutes: number;
-  initialProgress?: UserProgressSnapshot;
 }): Promise<AuthResponse> {
   const res = await apiJson<AuthResponse>('/api/auth/register', {
     method: 'POST',
@@ -305,18 +307,6 @@ export async function fetchGameLeaderboard(
   return Array.isArray(res.entries) ? res.entries : [];
 }
 
-export async function fetchChatMessages(
-  token: string,
-  opts: { channel: 'lounge' } | { channel: 'dm'; friendUserId: number }
-): Promise<ChatMessageItem[]> {
-  const qs =
-    opts.channel === 'dm' ? `channel=dm&friendUserId=${opts.friendUserId}` : 'channel=lounge';
-  const res = await apiJson<{ messages: ChatMessageItem[] }>(`/api/chat/messages?${qs}`, {
-    token,
-  });
-  return Array.isArray(res.messages) ? res.messages : [];
-}
-
 export async function sendChatMessageRest(
   token: string,
   payload: { channel: 'lounge' | 'dm'; friendUserId?: number; text: string }
@@ -327,4 +317,26 @@ export async function sendChatMessageRest(
     body: payload,
   });
   return res.message;
+}
+
+export async function fetchAdminInvites(token: string): Promise<AdminInvitesOverview> {
+  return apiJson<AdminInvitesOverview>('/api/admin/invites', { token });
+}
+
+export async function createAdminInvite(
+  token: string,
+  payload: { note?: string; maxUses?: number; expiresInHours?: number }
+): Promise<{ code: string; invite: AdminInviteItem }> {
+  return apiJson<{ code: string; invite: AdminInviteItem }>('/api/admin/invites', {
+    method: 'POST',
+    token,
+    body: payload,
+  });
+}
+
+export async function revokeAdminInvite(token: string, inviteId: number): Promise<void> {
+  await apiJson(`/api/admin/invites/${inviteId}`, {
+    method: 'DELETE',
+    token,
+  });
 }

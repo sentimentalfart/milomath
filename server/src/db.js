@@ -15,6 +15,8 @@ export function openDatabase(dbPath = process.env.DB_PATH || '/data/milomath.db'
   db.pragma('foreign_keys = ON');
 
   db.exec(`
+    DROP TABLE IF EXISTS chat_messages;
+
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -24,6 +26,7 @@ export function openDatabase(dbPath = process.env.DB_PATH || '/data/milomath.db'
       school_id TEXT NOT NULL,
       active_course_id TEXT NOT NULL,
       daily_goal_minutes INTEGER NOT NULL DEFAULT 10,
+      is_admin INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL
     );
 
@@ -71,19 +74,38 @@ export function openDatabase(dbPath = process.env.DB_PATH || '/data/milomath.db'
     CREATE INDEX IF NOT EXISTS idx_game_scores_rank
       ON game_scores (game_id, best_score DESC);
 
-    CREATE TABLE IF NOT EXISTS chat_messages (
+    CREATE TABLE IF NOT EXISTS invite_codes (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      channel_key TEXT NOT NULL,
-      sender_id INTEGER NOT NULL,
-      recipient_id INTEGER,
-      body TEXT NOT NULL,
+      code_hash TEXT NOT NULL UNIQUE,
+      code_preview TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_by INTEGER NOT NULL,
+      max_uses INTEGER NOT NULL DEFAULT 1,
+      uses_count INTEGER NOT NULL DEFAULT 0,
+      expires_at INTEGER,
+      revoked_at INTEGER,
+      used_by_user_id INTEGER,
       created_at INTEGER NOT NULL,
-      FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE
+      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (used_by_user_id) REFERENCES users(id) ON DELETE SET NULL
     );
 
-    CREATE INDEX IF NOT EXISTS idx_chat_channel_time
-      ON chat_messages (channel_key, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_invite_code_hash
+      ON invite_codes (code_hash);
   `);
+
+  // Safe migration for existing databases: add is_admin column if missing
+  const columns = db.prepare('PRAGMA table_info(users)').all();
+  if (!columns.some((col) => col.name === 'is_admin')) {
+    db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0;');
+  }
+
+  // One-time single-admin migration: only if an account already exists and no admin is set
+  const adminCountRow = db.prepare('SELECT COUNT(*) AS admins FROM users WHERE is_admin = 1').get();
+  const userCountRow = db.prepare('SELECT COUNT(*) AS total FROM users').get();
+  if ((adminCountRow?.admins || 0) === 0 && (userCountRow?.total || 0) >= 1) {
+    db.prepare('UPDATE users SET is_admin = 1 WHERE id = (SELECT id FROM users ORDER BY id ASC LIMIT 1)').run();
+  }
 
   return db;
 }

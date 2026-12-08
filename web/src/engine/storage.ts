@@ -295,6 +295,7 @@ export function clearStoredAuthToken(): void {
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(AUTH_TOKEN_KEY);
+      localStorage.removeItem(LOCAL_CACHE_KEY);
     }
   } catch {
     // Ignore

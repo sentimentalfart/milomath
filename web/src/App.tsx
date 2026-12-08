@@ -61,9 +61,111 @@ import { PracticePage } from './pages/PracticePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { ShopPage } from './pages/ShopPage';
 import { TestsPage } from './pages/TestsPage';
-import type { CourseSpec, SchoolProfile, UnitSpec, UserProgressSnapshot } from './types/models';
+import type {
+  CourseSpec,
+  LessonSpec,
+  SchoolProfile,
+  UnitSpec,
+  UserProgressSnapshot,
+} from './types/models';
 
 type TabId = 'path' | 'practice' | 'arcade' | 'tests' | 'leagues' | 'shop' | 'settings';
+
+const DEMO_LESSON: LessonSpec = {
+  id: 'demo_preview_1',
+  unitId: 0,
+  orderIndex: 1,
+  title: 'MiloMath Preview: Two-Step Equations',
+  subtitle: 'Try 1 short 3-question preview before signing in with an invite code.',
+  standardCode: 'DEMO.7.EE.4',
+  estimatedMinutes: 2,
+  ixlSkillName: 'Solve two-step equations',
+  ixlUrl: 'https://www.ixl.com/math',
+  allowCalculator: false,
+  watchExampleTitle: 'Watch First: Solve 2x + 3 = 11',
+  watchExampleSteps: [
+    {
+      mathLine: '2x + 3 = 11',
+      coachSpeech: 'We want x by itself. First undo + 3 by subtracting 3 from both sides.',
+      highlightNote: 'Subtract 3',
+    },
+    {
+      mathLine: '2x = 8',
+      coachSpeech: 'Next undo multiplying by 2—divide both sides by 2!',
+      highlightNote: 'x = 4',
+    },
+  ],
+  miloTipSpeech: 'Undo adding or subtracting first, then divide cleanly!',
+  teachSteps: [
+    {
+      headline: 'Two-Step Equations in Reverse Order',
+      body: 'Peel away the loose constant (+ or -) first, then divide or multiply the coefficient.',
+      highlightFormula: 'ax + b = c -> ax = c - b -> x = (c - b) / a',
+      visualType: 'NONE',
+      visualConfig: {},
+    },
+  ],
+  pretestQuestions: [],
+  guidedQuestion: {
+    id: 'demo_q1',
+    unitId: 0,
+    lessonId: 'demo_preview_1',
+    standardCode: 'DEMO.7.EE.4',
+    domain: 'PATTERNING_ALGEBRAIC',
+    prompt: 'Solve for x: 3x + 4 = 19',
+    kind: 'MULTIPLE_CHOICE',
+    choices: ['3', '5', '6', '15'],
+    correctAnswer: '5',
+    secondaryChoices: [],
+    hint1: 'Subtract 4 from 19 first.',
+    hint2: '3x = 15, now divide by 3.',
+    stepByStepExplanation: ['3x + 4 - 4 = 19 - 4', '3x = 15', 'x = 15 / 3 = 5'],
+    visualType: 'NONE',
+    visualConfig: {},
+    points: 10,
+    allowCalculator: false,
+  },
+  practiceQuestions: [
+    {
+      id: 'demo_q2',
+      unitId: 0,
+      lessonId: 'demo_preview_1',
+      standardCode: 'DEMO.7.EE.4',
+      domain: 'PATTERNING_ALGEBRAIC',
+      prompt: 'Solve for y: 4y - 5 = 15',
+      kind: 'MULTIPLE_CHOICE',
+      choices: ['4', '5', '10', '20'],
+      correctAnswer: '5',
+      secondaryChoices: [],
+      hint1: 'Add 5 to both sides first.',
+      hint2: '4y = 20, then divide by 4.',
+      stepByStepExplanation: ['4y = 15 + 5 = 20', 'y = 20 / 4 = 5'],
+      visualType: 'NONE',
+      visualConfig: {},
+      points: 10,
+      allowCalculator: false,
+    },
+    {
+      id: 'demo_q3',
+      unitId: 0,
+      lessonId: 'demo_preview_1',
+      standardCode: 'DEMO.7.EE.4',
+      domain: 'PATTERNING_ALGEBRAIC',
+      prompt: 'What is the value of x in 5x + 2 = 27?',
+      kind: 'MULTIPLE_CHOICE',
+      choices: ['3', '4', '5', '7'],
+      correctAnswer: '5',
+      secondaryChoices: [],
+      hint1: 'Subtract 2 from 27.',
+      hint2: 'Divide 25 by 5.',
+      stepByStepExplanation: ['5x = 25', 'x = 5'],
+      visualType: 'NONE',
+      visualConfig: {},
+      points: 10,
+      allowCalculator: false,
+    },
+  ],
+};
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -74,9 +176,10 @@ export function App() {
   const [realProgress, setRealProgress] = useState<UserProgressSnapshot>(() =>
     loadProgressFromVault()
   );
-  const [demoProgress, setDemoProgress] = useState<UserProgressSnapshot | null>(null);
+  const [demoLessonState, setDemoLessonState] = useState<'idle' | 'playing' | 'completed'>('idle');
   const [authToken, setAuthToken] = useState<string | null>(() => getStoredAuthToken());
   const [currentUserId, setCurrentUserId] = useState<number>(0);
+  const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [showAuthScreen, setShowAuthScreen] = useState<boolean>(() => !getStoredAuthToken());
 
   const [courses, setCourses] = useState<CourseSpec[]>([]);
@@ -107,8 +210,7 @@ export function App() {
   const realtime = useMemo(() => new MiloRealtimeClient(), []);
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('offline');
 
-  const isDemoMode = demoProgress !== null;
-  const progress = demoProgress ?? realProgress;
+  const progress = realProgress;
   const cloudConfigured = isCloudConfigured();
 
   // Live 1s countdown clock tick
@@ -138,7 +240,7 @@ export function App() {
   // Connect live WebSocket whenever signed in
   useEffect(() => {
     const unsub = realtime.subscribeStatus(setWsStatus);
-    if (authToken && !isDemoMode && cloudConfigured) {
+    if (authToken && cloudConfigured) {
       realtime.connect(authToken);
     } else {
       realtime.disconnect();
@@ -146,7 +248,7 @@ export function App() {
     return () => {
       unsub();
     };
-  }, [realtime, authToken, isDemoMode, cloudConfigured]);
+  }, [realtime, authToken, cloudConfigured]);
 
   // Theme class + unlocked Gem Shop theme attribute
   useEffect(() => {
@@ -177,6 +279,7 @@ export function App() {
             const me = await fetchMe(storedTok);
             if (!cancelled) {
               setCurrentUserId(me.user.id);
+              setIsAdmin(Boolean(me.user.isAdmin));
               working = saveProgressToVault(mergeProgressSnapshots(working, me.progress));
               setRealProgress(working);
               setShowAuthScreen(false);
@@ -186,6 +289,8 @@ export function App() {
             if (!cancelled) {
               clearStoredAuthToken();
               setAuthToken(null);
+              setCurrentUserId(0);
+              setIsAdmin(false);
               setShowAuthScreen(true);
             }
           }
@@ -235,10 +340,6 @@ export function App() {
 
   const mutateProgress = useCallback(
     (updater: (prev: UserProgressSnapshot) => UserProgressSnapshot) => {
-      if (isDemoMode) {
-        setDemoProgress((prev) => (prev ? updater(prev) : prev));
-        return;
-      }
       setRealProgress((prev) => {
         const next = updater(prev);
         const saved = saveProgressToVault(next);
@@ -256,7 +357,7 @@ export function App() {
         return saved;
       });
     },
-    [isDemoMode, authToken, cloudConfigured]
+    [authToken, cloudConfigured]
   );
 
   const activeCourse = useMemo(
@@ -390,22 +491,9 @@ export function App() {
     [mutateProgress]
   );
 
-  const handleBuyFreeze = useCallback(() => {
-    if (progress.streakFreezes >= 2 || progress.gems < 100) return false;
-    mutateProgress((prev) => {
-      if (prev.streakFreezes >= 2 || prev.gems < 100) return prev;
-      return {
-        ...prev,
-        gems: prev.gems - 100,
-        streakFreezes: prev.streakFreezes + 1,
-      };
-    });
-    return true;
-  }, [progress.streakFreezes, progress.gems, mutateProgress]);
-
   const handlePurchaseShopItem = useCallback(
     async (itemId: string) => {
-      if (authToken && !isDemoMode && cloudConfigured) {
+      if (authToken && cloudConfigured) {
         const updated = await purchaseShopItem(authToken, itemId);
         const saved = saveProgressToVault(updated);
         setRealProgress(saved);
@@ -436,12 +524,18 @@ export function App() {
         };
       });
     },
-    [authToken, isDemoMode, cloudConfigured, progress.gems, mutateProgress]
+    [authToken, cloudConfigured, progress.gems, mutateProgress]
   );
+
+  const handleBuyFreeze = useCallback(() => {
+    if (progress.streakFreezes >= 2 || progress.gems < 100) return false;
+    void handlePurchaseShopItem('streak_freeze');
+    return true;
+  }, [progress.streakFreezes, progress.gems, handlePurchaseShopItem]);
 
   const handleEquipShopItem = useCallback(
     async (category: 'theme' | 'character' | 'fish', itemId: string) => {
-      if (authToken && !isDemoMode && cloudConfigured) {
+      if (authToken && cloudConfigured) {
         const updated = await equipShopItem(authToken, category, itemId);
         const saved = saveProgressToVault(updated);
         setRealProgress(saved);
@@ -454,7 +548,7 @@ export function App() {
         equippedFishId: category === 'fish' ? itemId : p.equippedFishId,
       }));
     },
-    [authToken, isDemoMode, cloudConfigured, mutateProgress]
+    [authToken, cloudConfigured, mutateProgress]
   );
 
   if (loading) {
@@ -481,7 +575,69 @@ export function App() {
     );
   }
 
-  if (showAuthScreen && !isDemoMode) {
+  if (!authToken || showAuthScreen) {
+    if (demoLessonState === 'playing') {
+      return (
+        <div className="min-h-screen bg-[var(--milo-bg)] text-[var(--milo-text)]">
+          <div className="sticky top-0 z-40 flex items-center justify-between gap-3 bg-[#F59E0B] px-4 py-2 text-xs font-extrabold text-slate-950">
+            <span>1-LESSON PREVIEW • Sign in or redeem an invite code for full access</span>
+            <button
+              type="button"
+              onClick={() => setDemoLessonState('idle')}
+              className="rounded-full bg-slate-950 px-3 py-1 text-white"
+            >
+              Back to Sign In
+            </button>
+          </div>
+          <main className="mx-auto max-w-4xl px-4 py-6">
+            <LessonPlayer
+              session={{ kind: 'lesson', lessons: [DEMO_LESSON], isDaily: false }}
+              allLessons={[DEMO_LESSON]}
+              onCompleteLesson={() => setDemoLessonState('completed')}
+              onCompleteAssessment={() => setDemoLessonState('completed')}
+              onSaveDrawing={() => {}}
+              onExit={() => setDemoLessonState('idle')}
+            />
+          </main>
+        </div>
+      );
+    }
+
+    if (demoLessonState === 'completed') {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-[var(--milo-bg)] p-6 text-[var(--milo-text)]">
+          <div className="milo-card max-w-md space-y-4 rounded-3xl p-6 text-center shadow-2xl">
+            <img
+              src={`${import.meta.env.BASE_URL || './'}milo/milo_art_happy.png`}
+              alt="Milo Celebrating"
+              className="mx-auto h-20 w-20 rounded-2xl border-2 border-[#38BDF8] object-cover"
+            />
+            <h2 className="text-xl font-extrabold">Nice work! Demo Lesson Complete</h2>
+            <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
+              You finished the 1-lesson math preview. To unlock all 19 courses, Practice Studio,
+              Deep Reef Trivia, Math Chess, and Friendly Chat, ask the admin for an invite code!
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <button
+                type="button"
+                onClick={() => setDemoLessonState('idle')}
+                className="milo-tactile-btn flex-1 rounded-2xl border-b-4 border-[#1D4ED8] bg-[#2563EB] px-4 py-3 text-xs font-extrabold text-white"
+              >
+                Sign In / Enter Invite Code
+              </button>
+              <button
+                type="button"
+                onClick={() => setDemoLessonState('playing')}
+                className="rounded-2xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-4 py-3 text-xs font-extrabold"
+              >
+                Replay Demo
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <AuthOnboarding
         courses={courses}
@@ -492,26 +648,24 @@ export function App() {
           setStoredAuthToken(auth.token);
           setAuthToken(auth.token);
           setCurrentUserId(auth.user.id);
+          setIsAdmin(Boolean(auth.user.isAdmin));
           const merged = saveProgressToVault(auth.progress);
           setRealProgress(merged);
+          setDemoLessonState('idle');
           setShowAuthScreen(false);
         }}
         onRegister={async (payload) => {
-          const auth = await registerAccount({
-            ...payload,
-            initialProgress: realProgress,
-          });
+          const auth = await registerAccount(payload);
           setStoredAuthToken(auth.token);
           setAuthToken(auth.token);
           setCurrentUserId(auth.user.id);
+          setIsAdmin(Boolean(auth.user.isAdmin));
           const merged = saveProgressToVault(auth.progress);
           setRealProgress(merged);
+          setDemoLessonState('idle');
           setShowAuthScreen(false);
         }}
-        onStartDemo={() => {
-          setDemoProgress(createDefaultProgressSnapshot());
-          setShowAuthScreen(false);
-        }}
+        onStartDemo={() => setDemoLessonState('playing')}
       />
     );
   }
@@ -528,22 +682,6 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[var(--milo-bg)] text-[var(--milo-text)]">
-      {isDemoMode && (
-        <div className="sticky top-0 z-40 flex items-center justify-between gap-3 bg-[#F59E0B] px-4 py-2 text-xs font-extrabold text-slate-950">
-          <span>DEMO MODE ON • Nothing is saved to your account</span>
-          <button
-            type="button"
-            onClick={() => {
-              setDemoProgress(null);
-              if (!authToken) setShowAuthScreen(true);
-            }}
-            className="rounded-full bg-slate-950 px-3 py-1 text-white"
-          >
-            Exit Demo
-          </button>
-        </div>
-      )}
-
       {showCourseModal && (
         <CourseSchoolModal
           courses={courses}
@@ -794,7 +932,7 @@ export function App() {
                     progress={progress}
                     currentUserId={currentUserId}
                     questionPool={arcadePool}
-                    authToken={isDemoMode ? null : authToken}
+                    authToken={authToken}
                     realtime={realtime}
                     wsStatus={wsStatus}
                     initialMode={arcadeInitialMode}
@@ -814,7 +952,7 @@ export function App() {
                       if (progress.gems < amount) {
                         throw new Error(`Need ${amount} Gems (you have ${progress.gems}).`);
                       }
-                      if (authToken && !isDemoMode && cloudConfigured) {
+                      if (authToken && cloudConfigured) {
                         const updated = await spendArcadeGems(authToken, amount, reason);
                         const saved = saveProgressToVault(updated);
                         setRealProgress(saved);
@@ -922,7 +1060,7 @@ export function App() {
                   <LeaguesPage
                     progress={progress}
                     currentUserId={currentUserId}
-                    authToken={isDemoMode ? null : authToken}
+                    authToken={authToken}
                     realtime={realtime}
                     onJumpToMultiplayer={() => {
                       setArcadeInitialMode('multiplayer');
@@ -935,7 +1073,7 @@ export function App() {
                   <ShopPage
                     progress={progress}
                     isSignedIn={Boolean(authToken)}
-                    isDemoMode={isDemoMode}
+                    isDemoMode={false}
                     onPurchaseItem={handlePurchaseShopItem}
                     onEquipItem={handleEquipShopItem}
                   />
@@ -947,15 +1085,17 @@ export function App() {
                     course={activeCourse}
                     school={selectedSchool}
                     pace={pace}
-                    isDemoMode={isDemoMode}
                     isSignedIn={Boolean(authToken)}
-                    onSetDemoMode={(enabled) =>
-                      setDemoProgress(enabled ? createDefaultProgressSnapshot() : null)
-                    }
+                    isAdmin={isAdmin}
+                    authToken={authToken}
                     onSignOut={() => {
                       clearStoredAuthToken();
+                      realtime.disconnect();
                       setAuthToken(null);
-                      setDemoProgress(null);
+                      setCurrentUserId(0);
+                      setIsAdmin(false);
+                      setRealProgress(createDefaultProgressSnapshot());
+                      setDemoLessonState('idle');
                       setShowAuthScreen(true);
                     }}
                     onUpdateProfile={(displayName, gradeLevelLabel, dailyGoalMinutes) =>

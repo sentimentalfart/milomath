@@ -50,7 +50,7 @@ export class MiloRealtimeClient {
 
   private openSocket() {
     if (this.disposed || !this.token) return;
-    const url = getWebSocketUrl(this.token);
+    const url = getWebSocketUrl();
     if (!url || typeof WebSocket === 'undefined') {
       this.setStatus('offline');
       return;
@@ -71,13 +71,16 @@ export class MiloRealtimeClient {
       this.ws = ws;
 
       ws.onopen = () => {
-        if (this.ws !== ws) return;
-        this.setStatus('connected');
+        if (this.ws !== ws || !this.token) return;
+        ws.send(JSON.stringify({ type: 'auth', token: this.token }));
       };
 
       ws.onmessage = (ev) => {
         try {
           const data = JSON.parse(String(ev.data)) as { type: string; [key: string]: unknown };
+          if (data.type === 'hello') {
+            this.setStatus('connected');
+          }
           for (const listener of this.listeners) {
             listener(data);
           }

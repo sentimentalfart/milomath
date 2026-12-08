@@ -1,5 +1,14 @@
 import { useState } from 'react';
-import { ArrowRight, Check, FlaskConical, Lock, School, Sparkles, UserPlus } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  FlaskConical,
+  KeyRound,
+  Lock,
+  School,
+  Sparkles,
+  UserPlus,
+} from 'lucide-react';
 import type { CourseSpec, GradeBand, SchoolProfile } from '../types/models';
 
 const GRADE_OPTIONS = [
@@ -59,6 +68,7 @@ export function AuthOnboarding({
   onRegister: (payload: {
     username: string;
     password: string;
+    inviteCode: string;
     displayName: string;
     gradeLevel: string;
     schoolId: string;
@@ -67,11 +77,12 @@ export function AuthOnboarding({
   }) => Promise<void>;
   onStartDemo: () => void;
 }) {
-  const [mode, setMode] = useState<'register' | 'login'>('register');
+  const [mode, setMode] = useState<'register' | 'login'>('login');
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [gradeLevel, setGradeLevel] = useState('7th Grade');
   const [schoolId, setSchoolId] = useState(schools[0]?.id || 'ecms');
@@ -107,6 +118,7 @@ export function AuthOnboarding({
       await onRegister({
         username: username.trim(),
         password,
+        inviteCode: inviteCode.trim(),
         displayName: displayName.trim() || username.trim(),
         gradeLevel,
         schoolId,
@@ -139,28 +151,14 @@ export function AuthOnboarding({
             </h1>
             <p className="text-xs text-[var(--milo-text-secondary)]">
               {cloudAvailable
-                ? 'Save your streak, XP & courses across phone, Chromebook & desktop.'
-                : 'Personalize your math track or test out Guest Demo Mode.'}
+                ? 'Private invite-only club: sign in, redeem an admin invite code, or try 1 short demo lesson.'
+                : 'Try the curated 1-lesson math preview or connect to your MiloMath server.'}
             </p>
           </div>
         </div>
 
         {/* Mode Switcher */}
         <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[var(--milo-surface-elevated)] p-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              setMode('register');
-              setError(null);
-            }}
-            className={`rounded-xl py-2.5 text-xs font-extrabold transition ${
-              mode === 'register'
-                ? 'bg-[#2563EB] text-white shadow'
-                : 'text-[var(--milo-text-secondary)]'
-            }`}
-          >
-            Create Account
-          </button>
           <button
             type="button"
             onClick={() => {
@@ -174,6 +172,20 @@ export function AuthOnboarding({
             }`}
           >
             Sign In
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('register');
+              setError(null);
+            }}
+            className={`rounded-xl py-2.5 text-xs font-extrabold transition ${
+              mode === 'register'
+                ? 'bg-[#2563EB] text-white shadow'
+                : 'text-[var(--milo-text-secondary)]'
+            }`}
+          >
+            Use Invite Code
           </button>
         </div>
 
@@ -194,7 +206,7 @@ export function AuthOnboarding({
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="e.g. elliot_math"
+                placeholder="e.g. math_star7"
                 className="w-full rounded-2xl border-2 border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-4 py-3 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
               />
             </div>
@@ -238,7 +250,17 @@ export function AuthOnboarding({
             {step === 1 && (
               <div className="space-y-3.5">
                 <div className="text-xs font-extrabold text-[#38BDF8] uppercase">
-                  Step 1 of 3 • Your Account Info
+                  Step 1 of 3 • Invite Code &amp; Account
+                </div>
+                <div className="relative">
+                  <KeyRound className="absolute top-3.5 left-3.5 h-4 w-4 text-amber-400" />
+                  <input
+                    type="text"
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value)}
+                    placeholder="Admin Invite Code (e.g. MILO-XXXX-XXXX-XXXX)"
+                    className="font-mono-math w-full rounded-2xl border-2 border-amber-500/40 bg-[var(--milo-surface-elevated)] py-3 pr-4 pl-10 text-sm font-bold uppercase focus:border-amber-400 focus:outline-none"
+                  />
                 </div>
                 <input
                   type="text"
@@ -260,13 +282,17 @@ export function AuthOnboarding({
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Password (6+ characters)"
+                    placeholder="Password (8+ characters)"
                     className="w-full rounded-2xl border-2 border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] py-3 pr-4 pl-10 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                   />
                 </div>
                 <button
                   type="button"
-                  disabled={username.trim().length < 3 || password.length < 6}
+                  disabled={
+                    inviteCode.trim().length < 6 ||
+                    username.trim().length < 3 ||
+                    password.length < 8
+                  }
                   onClick={() => setStep(2)}
                   className="milo-tactile-btn inline-flex w-full items-center justify-center gap-2 rounded-2xl border-b-4 border-[#1D4ED8] bg-[#2563EB] px-5 py-3.5 text-sm font-extrabold text-white disabled:opacity-40"
                 >
@@ -425,7 +451,7 @@ export function AuthOnboarding({
             className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[var(--milo-text-muted)] hover:text-[#FBBF24]"
           >
             <FlaskConical className="h-3.5 w-3.5" />
-            Try Demo Mode (Guest • No Saves)
+            Try 1 Small Demo Lesson (3 Quick Questions • No Account Needed)
           </button>
         </div>
       </div>

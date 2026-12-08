@@ -10,7 +10,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { CHARACTER_FRAMES } from './MiloAvatar';
-import { fetchChatMessages, sendChatMessageRest } from '../engine/apiClient';
+import { sendChatMessageRest } from '../engine/apiClient';
 import type { MiloRealtimeClient, WsConnectionStatus } from '../engine/realtimeClient';
 import type { ChatMessageItem, FriendProfile } from '../types/models';
 
@@ -37,7 +37,6 @@ export function FriendlyChat({
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [draft, setDraft] = useState('');
   const [statusError, setStatusError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>(() => realtime.getStatus());
   const listEndRef = useRef<HTMLDivElement | null>(null);
@@ -62,40 +61,12 @@ export function FriendlyChat({
   );
 
   useEffect(() => {
-    if (!authToken) return;
-    let cancelled = false;
-    Promise.resolve()
-      .then(() => {
-        if (!cancelled) setLoading(true);
-        return selectedChannel === 'lounge'
-          ? fetchChatMessages(authToken, { channel: 'lounge' })
-          : fetchChatMessages(authToken, { channel: 'dm', friendUserId: selectedChannel });
-      })
-      .then((rows) => {
-        if (cancelled) return;
-        setMessages(rows);
-        setStatusError(null);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setStatusError(err instanceof Error ? err.message : 'Unable to load chat history.');
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [authToken, selectedChannel]);
-
-  useEffect(() => {
     const unsub = realtime.subscribe((ev) => {
       if (ev.type === 'chat:message' && ev.message) {
         const msg = ev.message as ChatMessageItem;
         if (msg.channelKey === activeChannelKey) {
           setMessages((prev) => {
-            if (prev.some((m) => m.id === msg.id)) return prev;
+            if (prev.some((m) => String(m.id) === String(msg.id))) return prev;
             return [...prev, msg].slice(-80);
           });
         }
@@ -113,6 +84,12 @@ export function FriendlyChat({
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [messages.length, selectedChannel]);
+
+  const switchChannel = (next: 'lounge' | number) => {
+    setSelectedChannel(next);
+    setMessages([]);
+    setStatusError(null);
+  };
 
   const sendText = async (rawText: string) => {
     const trimmed = rawText.trim();
@@ -140,7 +117,7 @@ export function FriendlyChat({
           : { channel: 'lounge', text: trimmed }
       );
       setMessages((prev) => {
-        if (prev.some((m) => m.id === msg.id)) return prev;
+        if (prev.some((m) => String(m.id) === String(msg.id))) return prev;
         return [...prev, msg].slice(-80);
       });
       setDraft('');
@@ -159,8 +136,7 @@ export function FriendlyChat({
           Friendly Study Chat
         </div>
         <p className="mt-2 text-xs text-[var(--milo-text-muted)]">
-          Sign in on the Settings or Welcome screen to unlock the moderated Study Lounge and friend
-          DMs.
+          Sign in with an invited MiloMath account to chat live in the Study Lounge and friend DMs.
         </p>
       </div>
     );
@@ -168,14 +144,17 @@ export function FriendlyChat({
 
   return (
     <div className="flex flex-col overflow-hidden rounded-3xl border border-[var(--milo-border)] bg-[var(--milo-surface)]">
-      {/* Header + Safe Filter Notice */}
+      {/* Header + Safe Filter + Ephemeral Notice */}
       <div className="border-b border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-4 py-3 sm:px-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <MessageCircle className="h-4 w-4 text-sky-400" />
             <h3 className="text-sm font-black">Friendly Chat</h3>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold text-emerald-400">
               <ShieldCheck className="h-3 w-3" /> Safe Filter On
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-[10px] font-bold text-cyan-300">
+              Live Only • Never Saved
             </span>
           </div>
           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--milo-text-muted)]">
@@ -185,14 +164,14 @@ export function FriendlyChat({
               </>
             ) : (
               <>
-                <WifiOff className="h-3.5 w-3.5 text-amber-400" /> REST sync
+                <WifiOff className="h-3.5 w-3.5 text-amber-400" /> Reconnecting
               </>
             )}
           </span>
         </div>
         <p className="mt-1 text-[11px] text-[var(--milo-text-muted)]">
-          Swear words, mean/bullying messages, personal info, and web links are automatically
-          blocked to keep MiloMath friendly for everyone.
+          Messages vanish when you refresh or leave—zero chat history is stored on the server.
+          Profanity, bullying, personal info, and web links are blocked.
         </p>
       </div>
 
@@ -202,7 +181,7 @@ export function FriendlyChat({
         <div className="flex gap-1.5 overflow-x-auto border-b border-[var(--milo-border)] bg-[var(--milo-surface-elevated)]/60 p-2.5 lg:flex-col lg:border-r lg:border-b-0">
           <button
             type="button"
-            onClick={() => setSelectedChannel('lounge')}
+            onClick={() => switchChannel('lounge')}
             className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold transition ${
               selectedChannel === 'lounge'
                 ? 'bg-[#2563EB] text-white shadow-sm'
@@ -217,7 +196,7 @@ export function FriendlyChat({
             <button
               key={friend.userId}
               type="button"
-              onClick={() => setSelectedChannel(friend.userId)}
+              onClick={() => switchChannel(friend.userId)}
               className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold transition ${
                 selectedChannel === friend.userId
                   ? 'bg-[#2563EB] text-white shadow-sm'
@@ -241,18 +220,15 @@ export function FriendlyChat({
             <span>
               {selectedFriend
                 ? `Direct Chat with ${selectedFriend.displayName} (@${selectedFriend.username})`
-                : 'Friendly Study Lounge (All Learners)'}
+                : 'Friendly Study Lounge (Live Only)'}
             </span>
           </div>
 
-          <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5 max-h-[300px]">
-            {loading && messages.length === 0 ? (
-              <div className="py-10 text-center text-xs text-[var(--milo-text-muted)]">
-                Loading messages…
-              </div>
-            ) : messages.length === 0 ? (
+          <div className="max-h-[300px] flex-1 space-y-2.5 overflow-y-auto p-3.5">
+            {messages.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-[var(--milo-border)] p-6 text-center text-xs text-[var(--milo-text-muted)]">
-                No messages yet! Send a friendly wave or invite someone to Puffer Party.
+                Live room ready! Say hello—messages appear only for people currently online and are
+                never saved.
               </div>
             ) : (
               messages.map((msg) => {
@@ -260,7 +236,7 @@ export function FriendlyChat({
                 const charInfo = CHARACTER_FRAMES[msg.senderChar] ?? CHARACTER_FRAMES.milo_classic;
                 return (
                   <div
-                    key={msg.id}
+                    key={String(msg.id)}
                     className={`flex items-end gap-2 ${isMine ? 'justify-end' : 'justify-start'}`}
                   >
                     {!isMine && (
@@ -329,8 +305,8 @@ export function FriendlyChat({
               }}
               placeholder={
                 selectedFriend
-                  ? `Message ${selectedFriend.displayName}…`
-                  : 'Say hello to the Study Lounge…'
+                  ? `Message ${selectedFriend.displayName} live…`
+                  : 'Say hello live to the Study Lounge…'
               }
               className="min-w-0 flex-1 rounded-xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-2 text-xs outline-none focus:border-blue-500"
             />

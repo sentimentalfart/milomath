@@ -305,7 +305,7 @@ export type ArcadeGameId =
   | 'multiplayer_arena';
 
 export interface ChatMessageItem {
-  id: number;
+  id: string | number;
   channel: 'lounge' | 'dm';
   channelKey: string;
   senderId: number;
@@ -442,6 +442,33 @@ export interface UserAccount {
   schoolId: string;
   activeCourseId: string;
   dailyGoalMinutes: number;
+  isAdmin?: boolean;
+}
+
+export interface AdminInviteItem {
+  id: number;
+  codePreview: string;
+  note: string;
+  maxUses: number;
+  usesCount: number;
+  expiresAt: number | null;
+  revokedAt: number | null;
+  createdAt: number;
+  usedByUsername: string | null;
+}
+
+export interface AdminMemberSummary {
+  id: number;
+  username: string;
+  displayName: string;
+  gradeLevel: string;
+  isAdmin: boolean;
+  createdAt: number;
+}
+
+export interface AdminInvitesOverview {
+  invites: AdminInviteItem[];
+  users: AdminMemberSummary[];
 }
 
 export interface UserProgressSnapshot {

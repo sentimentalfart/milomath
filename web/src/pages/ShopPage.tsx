@@ -80,7 +80,7 @@ export function ShopPage({
             MiloMath Gem Shop
           </div>
           <h1 className="text-xl font-extrabold sm:text-2xl">
-            Unlock Themes, Skins &amp; 3D Sleds
+            Unlock Themes, Characters &amp; Fish Skins
           </h1>
           <p className="text-xs text-[var(--milo-text-secondary)]">
             Earn Gems from lessons, Path treasure chests, and 5-question game revives!{' '}
