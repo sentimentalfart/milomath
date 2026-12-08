@@ -31,6 +31,8 @@ const MAX_WAITING_ROOMS_PER_USER = 2;
 const MAX_SOCKETS_PER_USER = 4;
 const WS_RATE_WINDOW_MS = 10_000;
 const WS_MAX_MESSAGES_PER_WINDOW = 35;
+const CHAT_TTL_MS = 60 * 60 * 1000;
+const MAX_CHAT_MESSAGES_PER_CHANNEL = 80;
 
 function safeJsonParse(raw, fallback = null) {
   try {
@@ -171,9 +173,38 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
     }
   }
 
-  function relayChatMessage({ senderProfile, channel, friendUserId, cleanText }) {
-    const normalizedChannel = channel === 'dm' ? 'dm' : 'lounge';
+  const volatileChats = new Map(); // channelKey -> ChatMessage[] (RAM-only, max 1 hour)
+
+  function pruneVolatileChats(now = Date.now()) {
+    for (const [key, list] of volatileChats.entries()) {
+      const active = list.filter((m) => m.expiresAt > now);
+      if (active.length === 0) {
+        volatileChats.delete(key);
+      } else if (active.length !== list.length) {
+        volatileChats.set(key, active);
+      }
+    }
+  }
+
+  function getVolatileChatMessages(channelKey, now = Date.now()) {
+    pruneVolatileChats(now);
+    const list = volatileChats.get(channelKey);
+    return list ? [...list] : [];
+  }
+
+  function purgeChannelMessages(channelKey) {
+    volatileChats.delete(channelKey);
+  }
+
+  function relayChatMessage({ senderProfile, channel, friendUserId, groupId, cleanText }) {
+    const now = Date.now();
+    pruneVolatileChats(now);
+
+    const normalizedChannel =
+      channel === 'dm' ? 'dm' : channel === 'group' ? 'group' : 'lounge';
     let recipientId = null;
+    let resolvedGroupId = null;
+    let groupMemberIds = null;
     let channelKey = 'lounge';
 
     if (normalizedChannel === 'dm') {
@@ -197,6 +228,26 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
       const low = Math.min(senderProfile.userId, recipientId);
       const high = Math.max(senderProfile.userId, recipientId);
       channelKey = `dm_${low}_${high}`;
+    } else if (normalizedChannel === 'group') {
+      resolvedGroupId = Number(groupId);
+      if (!Number.isInteger(resolvedGroupId) || resolvedGroupId <= 0) {
+        return { ok: false, status: 400, error: 'Valid groupId required.' };
+      }
+      const membership = db
+        .prepare('SELECT 1 FROM chat_group_members WHERE group_id = ? AND user_id = ?')
+        .get(resolvedGroupId, senderProfile.userId);
+      if (!membership) {
+        return {
+          ok: false,
+          status: 403,
+          error: 'You are not a member of this private group.',
+        };
+      }
+      groupMemberIds = db
+        .prepare('SELECT user_id FROM chat_group_members WHERE group_id = ?')
+        .all(resolvedGroupId)
+        .map((r) => r.user_id);
+      channelKey = `group_${resolvedGroupId}`;
     }
 
     const outgoingMsg = {
@@ -205,15 +256,26 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
       channelKey,
       senderId: senderProfile.userId,
       recipientId,
+      groupId: resolvedGroupId,
       senderUsername: senderProfile.username,
       senderName: senderProfile.displayName,
       senderChar: senderProfile.characterId || 'milo_classic',
       body: cleanText,
-      createdAt: Date.now(),
+      createdAt: now,
+      expiresAt: now + CHAT_TTL_MS,
     };
+
+    const existing = volatileChats.get(channelKey) || [];
+    existing.push(outgoingMsg);
+    volatileChats.set(channelKey, existing.slice(-MAX_CHAT_MESSAGES_PER_CHANNEL));
 
     if (normalizedChannel === 'dm') {
       broadcastUsers([senderProfile.userId, recipientId], {
+        type: 'chat:message',
+        message: outgoingMsg,
+      });
+    } else if (normalizedChannel === 'group') {
+      broadcastUsers(groupMemberIds || [senderProfile.userId], {
         type: 'chat:message',
         message: outgoingMsg,
       });
@@ -461,6 +523,7 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
         pufferRooms.delete(code);
       }
     }
+    pruneVolatileChats(now);
   }, 3000);
   if (typeof tickTimer.unref === 'function') tickTimer.unref();
 
@@ -1408,6 +1471,7 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
               senderProfile: freshProfile,
               channel: msg.channel,
               friendUserId: msg.friendUserId,
+              groupId: msg.groupId,
               cleanText: mod.cleanText,
             });
             if (!relayed.ok) {
@@ -1465,5 +1529,8 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
     getOnlineUserIds,
     getOverview,
     relayChatMessage,
+    getVolatileChatMessages,
+    purgeChannelMessages,
+    pruneVolatileChats,
   };
 }

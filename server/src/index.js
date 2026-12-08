@@ -80,6 +80,15 @@ const AdminCreateInviteSchema = z.object({
   expiresInHours: z.number().int().min(1).max(720).default(168),
 });
 
+const CreateChatGroupSchema = z.object({
+  name: z.string().trim().min(2).max(32),
+  memberUserIds: z.array(z.number().int().positive()).max(11).default([]),
+});
+
+const AddGroupMemberSchema = z.object({
+  friendUserId: z.number().int().positive(),
+});
+
 const GAME_ID_ENUM = z.enum([
   'deep_reef_daily',
   'puffer_party',
@@ -1343,10 +1352,214 @@ export function createApp({ dbPath } = {}) {
   });
 
   // --------------------------------------------------------------------------
-  // Ephemeral Moderated Friendly Chat (Zero Database / Disk Storage)
+  // 1-Hour Volatile Moderated Chat & Private Friend Groups (Zero DB Message Storage)
   // --------------------------------------------------------------------------
+  function serializeChatGroup(groupId) {
+    const g = db
+      .prepare('SELECT id, name, created_by AS createdBy, created_at AS createdAt FROM chat_groups WHERE id = ?')
+      .get(groupId);
+    if (!g) return null;
+    const onlineIds = realtimeHub.getOnlineUserIds();
+    const members = db
+      .prepare(
+        `SELECT u.id AS userId, u.username, u.display_name AS displayName
+         FROM chat_group_members gm
+         JOIN users u ON u.id = gm.user_id
+         WHERE gm.group_id = ?
+         ORDER BY gm.joined_at ASC`
+      )
+      .all(groupId)
+      .map((m) => ({
+        ...m,
+        isOnline: onlineIds.has(m.userId),
+      }));
+    return { ...g, members };
+  }
+
+  app.get('/api/chat/groups', noStore, requireAuth, (req, res) => {
+    const groupRows = db
+      .prepare(
+        `SELECT gm.group_id AS id
+         FROM chat_group_members gm
+         JOIN chat_groups cg ON cg.id = gm.group_id
+         WHERE gm.user_id = ?
+         ORDER BY cg.created_at DESC
+         LIMIT 25`
+      )
+      .all(req.userRow.id);
+
+    const groups = groupRows.map((r) => serializeChatGroup(r.id)).filter(Boolean);
+    return res.json({ groups });
+  });
+
+  app.post('/api/chat/groups', noStore, requireAuth, chatLimiter, (req, res) => {
+    const parsed = CreateChatGroupSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res
+        .status(400)
+        .json({ error: parsed.error.issues[0]?.message || 'Invalid group details.' });
+    }
+    const nameMod = moderateChatMessage(parsed.data.name);
+    if (!nameMod.ok) {
+      return res.status(400).json({ error: nameMod.reason });
+    }
+
+    const ownedCount = db
+      .prepare('SELECT COUNT(*) AS total FROM chat_groups WHERE created_by = ?')
+      .get(req.userRow.id);
+    if ((ownedCount?.total || 0) >= 10) {
+      return res.status(400).json({ error: 'Private group limit (10) reached.' });
+    }
+
+    const friendIds = getAcceptedFriendIds(req.userRow.id);
+    const uniqueOtherIds = Array.from(
+      new Set(parsed.data.memberUserIds.filter((uid) => uid !== req.userRow.id))
+    );
+    for (const uid of uniqueOtherIds) {
+      if (!friendIds.has(uid)) {
+        return res
+          .status(403)
+          .json({ error: 'Private groups can only include accepted friends.' });
+      }
+    }
+
+    const now = Date.now();
+    const createdGroupId = db.transaction(() => {
+      const info = db
+        .prepare('INSERT INTO chat_groups (name, created_by, created_at) VALUES (?, ?, ?)')
+        .run(nameMod.cleanText, req.userRow.id, now);
+      const gid = Number(info.lastInsertRowid);
+      const insertMember = db.prepare(
+        'INSERT INTO chat_group_members (group_id, user_id, joined_at) VALUES (?, ?, ?)'
+      );
+      insertMember.run(gid, req.userRow.id, now);
+      for (const uid of uniqueOtherIds) {
+        insertMember.run(gid, uid, now);
+      }
+      return gid;
+    })();
+
+    return res.status(201).json({ group: serializeChatGroup(createdGroupId) });
+  });
+
+  app.post('/api/chat/groups/:groupId/members', noStore, requireAuth, chatLimiter, (req, res) => {
+    const groupId = Number(req.params.groupId);
+    if (!Number.isInteger(groupId) || groupId <= 0) {
+      return res.status(400).json({ error: 'Invalid group id.' });
+    }
+    const parsed = AddGroupMemberSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Valid friendUserId required.' });
+    }
+    const groupRow = db.prepare('SELECT * FROM chat_groups WHERE id = ?').get(groupId);
+    if (!groupRow) {
+      return res.status(404).json({ error: 'Group not found.' });
+    }
+    if (groupRow.created_by !== req.userRow.id) {
+      return res.status(403).json({ error: 'Only the group creator can add friends.' });
+    }
+    const friendIds = getAcceptedFriendIds(req.userRow.id);
+    if (!friendIds.has(parsed.data.friendUserId)) {
+      return res.status(403).json({ error: 'You can only add accepted friends to a group.' });
+    }
+    const memberCount = db
+      .prepare('SELECT COUNT(*) AS c FROM chat_group_members WHERE group_id = ?')
+      .get(groupId);
+    if ((memberCount?.c || 0) >= 12) {
+      return res.status(400).json({ error: 'Private group is full (max 12 members).' });
+    }
+    db.prepare(
+      'INSERT OR IGNORE INTO chat_group_members (group_id, user_id, joined_at) VALUES (?, ?, ?)'
+    ).run(groupId, parsed.data.friendUserId, Date.now());
+    return res.json({ group: serializeChatGroup(groupId) });
+  });
+
+  app.delete('/api/chat/groups/:groupId/leave', noStore, requireAuth, (req, res) => {
+    const groupId = Number(req.params.groupId);
+    if (!Number.isInteger(groupId) || groupId <= 0) {
+      return res.status(400).json({ error: 'Invalid group id.' });
+    }
+    const membership = db
+      .prepare('SELECT 1 FROM chat_group_members WHERE group_id = ? AND user_id = ?')
+      .get(groupId, req.userRow.id);
+    if (!membership) {
+      return res.status(404).json({ error: 'You are not in this group.' });
+    }
+
+    db.transaction(() => {
+      db.prepare('DELETE FROM chat_group_members WHERE group_id = ? AND user_id = ?').run(
+        groupId,
+        req.userRow.id
+      );
+      const remaining = db
+        .prepare(
+          'SELECT user_id FROM chat_group_members WHERE group_id = ? ORDER BY joined_at ASC'
+        )
+        .all(groupId);
+      if (remaining.length === 0) {
+        db.prepare('DELETE FROM chat_groups WHERE id = ?').run(groupId);
+        realtimeHub.purgeChannelMessages(`group_${groupId}`);
+      } else {
+        const g = db.prepare('SELECT created_by FROM chat_groups WHERE id = ?').get(groupId);
+        if (g && g.created_by === req.userRow.id) {
+          db.prepare('UPDATE chat_groups SET created_by = ? WHERE id = ?').run(
+            remaining[0].user_id,
+            groupId
+          );
+        }
+      }
+    })();
+
+    return res.json({ ok: true });
+  });
+
+  app.get('/api/chat/messages', noStore, requireAuth, (req, res) => {
+    const channel =
+      req.query.channel === 'dm' ? 'dm' : req.query.channel === 'group' ? 'group' : 'lounge';
+    let channelKey = 'lounge';
+
+    if (channel === 'dm') {
+      const friendId = Number(req.query.friendUserId);
+      if (!Number.isInteger(friendId) || friendId <= 0) {
+        return res.status(400).json({ error: 'Valid friendUserId required.' });
+      }
+      const isFriend = db
+        .prepare(
+          `SELECT id FROM friendships
+           WHERE status = 'accepted' AND ((requester_id = ? AND addressee_id = ?) OR (requester_id = ? AND addressee_id = ?))`
+        )
+        .get(req.userRow.id, friendId, friendId, req.userRow.id);
+      if (!isFriend) {
+        return res.status(403).json({ error: 'You can only read DMs with accepted friends.' });
+      }
+      const low = Math.min(req.userRow.id, friendId);
+      const high = Math.max(req.userRow.id, friendId);
+      channelKey = `dm_${low}_${high}`;
+    } else if (channel === 'group') {
+      const groupId = Number(req.query.groupId);
+      if (!Number.isInteger(groupId) || groupId <= 0) {
+        return res.status(400).json({ error: 'Valid groupId required.' });
+      }
+      const membership = db
+        .prepare('SELECT 1 FROM chat_group_members WHERE group_id = ? AND user_id = ?')
+        .get(groupId, req.userRow.id);
+      if (!membership) {
+        return res.status(403).json({ error: 'You are not a member of this private group.' });
+      }
+      channelKey = `group_${groupId}`;
+    }
+
+    const messages = realtimeHub.getVolatileChatMessages(channelKey);
+    return res.json({
+      channel,
+      ttlMs: 3_600_000,
+      messages,
+    });
+  });
+
   app.post('/api/chat/send', noStore, requireAuth, chatLimiter, (req, res) => {
-    const channel = req.body?.channel === 'dm' ? 'dm' : 'lounge';
+    const channel =
+      req.body?.channel === 'dm' ? 'dm' : req.body?.channel === 'group' ? 'group' : 'lounge';
     const mod = moderateChatMessage(req.body?.text);
     if (!mod.ok) {
       return res.status(400).json({ error: mod.reason });
@@ -1371,6 +1584,7 @@ export function createApp({ dbPath } = {}) {
       },
       channel,
       friendUserId: req.body?.friendUserId,
+      groupId: req.body?.groupId,
       cleanText: mod.cleanText,
     });
 
@@ -1381,6 +1595,7 @@ export function createApp({ dbPath } = {}) {
     return res.status(201).json({
       message: relayed.message,
       ephemeral: true,
+      expiresInMs: 3_600_000,
     });
   });
 

@@ -92,6 +92,26 @@ export function openDatabase(dbPath = process.env.DB_PATH || '/data/milomath.db'
 
     CREATE INDEX IF NOT EXISTS idx_invite_code_hash
       ON invite_codes (code_hash);
+
+    CREATE TABLE IF NOT EXISTS chat_groups (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      created_by INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS chat_group_members (
+      group_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      joined_at INTEGER NOT NULL,
+      PRIMARY KEY (group_id, user_id),
+      FOREIGN KEY (group_id) REFERENCES chat_groups(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_chat_group_members_user
+      ON chat_group_members (user_id, group_id);
   `);
 
   // Safe migration for existing databases: add is_admin column if missing

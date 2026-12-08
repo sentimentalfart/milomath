@@ -17,3 +17,4 @@
 
 ## Phase 4: OPSEC Audit, Live Server Verification & Deploy — DONE
 - [x] Audited tracked repo and GitHub Secrets (zero personal/server credentials stored), redeployed hardened Docker API, verified live DB migration + live non-destructive security checks, and deployed GitHub Pages.
+- [x] Upgraded Friendly Chat with 1-hour volatile RAM expiry (zero DB message storage), always-visible sender display names & `@usernames`, and Private Friend Groups alongside DMs and Study Lounge.

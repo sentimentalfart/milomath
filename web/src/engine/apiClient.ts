@@ -4,6 +4,7 @@ import type {
   ArcadeGameId,
   ArcadeOverview,
   BotRival,
+  ChatGroupItem,
   ChatMessageItem,
   FriendsOverview,
   GameLeaderboardEntry,
@@ -307,9 +308,70 @@ export async function fetchGameLeaderboard(
   return Array.isArray(res.entries) ? res.entries : [];
 }
 
+export async function fetchChatGroups(token: string): Promise<ChatGroupItem[]> {
+  const res = await apiJson<{ groups: ChatGroupItem[] }>('/api/chat/groups', { token });
+  return Array.isArray(res.groups) ? res.groups : [];
+}
+
+export async function createChatGroup(
+  token: string,
+  payload: { name: string; memberUserIds: number[] }
+): Promise<ChatGroupItem> {
+  const res = await apiJson<{ group: ChatGroupItem }>('/api/chat/groups', {
+    method: 'POST',
+    token,
+    body: payload,
+  });
+  return res.group;
+}
+
+export async function addChatGroupMember(
+  token: string,
+  groupId: number,
+  friendUserId: number
+): Promise<ChatGroupItem> {
+  const res = await apiJson<{ group: ChatGroupItem }>(`/api/chat/groups/${groupId}/members`, {
+    method: 'POST',
+    token,
+    body: { friendUserId },
+  });
+  return res.group;
+}
+
+export async function leaveChatGroup(token: string, groupId: number): Promise<void> {
+  await apiJson(`/api/chat/groups/${groupId}/leave`, {
+    method: 'DELETE',
+    token,
+  });
+}
+
+export async function fetchChatMessages(
+  token: string,
+  opts:
+    | { channel: 'lounge' }
+    | { channel: 'dm'; friendUserId: number }
+    | { channel: 'group'; groupId: number }
+): Promise<ChatMessageItem[]> {
+  const qs =
+    opts.channel === 'dm'
+      ? `channel=dm&friendUserId=${opts.friendUserId}`
+      : opts.channel === 'group'
+        ? `channel=group&groupId=${opts.groupId}`
+        : 'channel=lounge';
+  const res = await apiJson<{ messages: ChatMessageItem[] }>(`/api/chat/messages?${qs}`, {
+    token,
+  });
+  return Array.isArray(res.messages) ? res.messages : [];
+}
+
 export async function sendChatMessageRest(
   token: string,
-  payload: { channel: 'lounge' | 'dm'; friendUserId?: number; text: string }
+  payload: {
+    channel: 'lounge' | 'dm' | 'group';
+    friendUserId?: number;
+    groupId?: number;
+    text: string;
+  }
 ): Promise<ChatMessageItem> {
   const res = await apiJson<{ message: ChatMessageItem }>('/api/chat/send', {
     method: 'POST',

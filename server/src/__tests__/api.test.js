@@ -176,12 +176,7 @@ describe('MiloMath Hardened Backend API', () => {
     expect(buyFish.status).toBe(200);
     expect(buyFish.body.progress.equippedFishId).toBe('fish_puffer');
 
-    // Ephemeral friendly chat: relays cleanly, zero DB storage, GET history removed
-    const historyRemoved = await request(app)
-      .get('/api/chat/messages')
-      .set('Authorization', `Bearer ${alphaToken}`);
-    expect(historyRemoved.status).toBe(404);
-
+    // 1-hour volatile RAM friendly chat + DMs + Private Groups
     const blockedProfanity = await request(app)
       .post('/api/chat/send')
       .set('Authorization', `Bearer ${alphaToken}`)
@@ -194,7 +189,17 @@ describe('MiloMath Hardened Backend API', () => {
       .send({ channel: 'lounge', text: 'Good luck on the Daily Dive today!' });
     expect(goodLounge.status).toBe(201);
     expect(goodLounge.body.ephemeral).toBe(true);
+    expect(goodLounge.body.expiresInMs).toBe(3_600_000);
+    expect(goodLounge.body.message.senderName).toBe('Alpha');
+    expect(goodLounge.body.message.senderUsername).toBe('scholar_alpha');
     expect(goodLounge.body.message.body).toBe('Good luck on the Daily Dive today!');
+
+    const loungeBuf = await request(app)
+      .get('/api/chat/messages?channel=lounge')
+      .set('Authorization', `Bearer ${betaToken}`);
+    expect(loungeBuf.status).toBe(200);
+    expect(loungeBuf.body.ttlMs).toBe(3_600_000);
+    expect(loungeBuf.body.messages.some((m) => m.senderUsername === 'scholar_alpha')).toBe(true);
 
     const goodDm = await request(app)
       .post('/api/chat/send')
@@ -202,5 +207,39 @@ describe('MiloMath Hardened Backend API', () => {
       .send({ channel: 'dm', friendUserId: regBeta.body.user.id, text: 'Want to play Math Chess?' });
     expect(goodDm.status).toBe(201);
     expect(goodDm.body.ephemeral).toBe(true);
+
+    const dmBuf = await request(app)
+      .get(`/api/chat/messages?channel=dm&friendUserId=${regAlpha.body.user.id}`)
+      .set('Authorization', `Bearer ${betaToken}`);
+    expect(dmBuf.status).toBe(200);
+    expect(dmBuf.body.messages.length).toBe(1);
+    expect(dmBuf.body.messages[0].senderName).toBe('Alpha');
+
+    // Create Private Group with friend Beta
+    const grpRes = await request(app)
+      .post('/api/chat/groups')
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({ name: 'Mathletes Study', memberUserIds: [regBeta.body.user.id] });
+    expect(grpRes.status).toBe(201);
+    const grpId = grpRes.body.group.id;
+    expect(grpRes.body.group.members.length).toBe(2);
+
+    const grpSend = await request(app)
+      .post('/api/chat/send')
+      .set('Authorization', `Bearer ${betaToken}`)
+      .send({ channel: 'group', groupId: grpId, text: 'Ready for unit 3 review!' });
+    expect(grpSend.status).toBe(201);
+
+    const grpMsgs = await request(app)
+      .get(`/api/chat/messages?channel=group&groupId=${grpId}`)
+      .set('Authorization', `Bearer ${alphaToken}`);
+    expect(grpMsgs.status).toBe(200);
+    expect(grpMsgs.body.messages.length).toBe(1);
+    expect(grpMsgs.body.messages[0].senderUsername).toBe('scholar_beta');
+
+    const leaveRes = await request(app)
+      .delete(`/api/chat/groups/${grpId}/leave`)
+      .set('Authorization', `Bearer ${betaToken}`);
+    expect(leaveRes.status).toBe(200);
   });
 });

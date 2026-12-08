@@ -17,7 +17,7 @@ Adaptive math learning platform covering **19 complete math courses** from Kinde
   - **Online Math Chess** (powered by `chess.js` with friend tables, Milo Bot AI, crisp Staunton SVGs, an Equation Power Lock every 3 turns, and Gem Tactical Hints).
   - **Bastion Math Tower Defense** (strategy TD with 4 upgradeable towers, Math Supply Drops, Gem Freeze Novas & Overcharge, and 5-question Math Revive).
   - **Turbo Math Grand Prix** (live online multiplayer & AI highway racing with Nitro streaks and Gem boosters).
-- **Ephemeral Friendly Moderated Chat**: Live-only Study Lounge and private friend DMs with zero server/database message storage and active filtering against profanity, bullying, personal info, and web links.
+- **1-Hour Ephemeral Moderated Chat, Private Groups & Friend DMs**: Live-only Study Lounge, invite-only Private Friend Groups, and accepted-friend DMs showing sender names, usernames, and live expiry timers—messages expire in 1 hour with zero database storage and strict filtering against profanity, bullying, personal info, and web links.
 - **Installable Web App (PWA)**: One-tap **Install MiloMath as an App** inside Settings for fullscreen launch on desktop, Chromebook, or mobile.
 
 ## Web Development (`web/`)

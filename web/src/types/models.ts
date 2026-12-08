@@ -306,15 +306,32 @@ export type ArcadeGameId =
 
 export interface ChatMessageItem {
   id: string | number;
-  channel: 'lounge' | 'dm';
+  channel: 'lounge' | 'dm' | 'group';
   channelKey: string;
   senderId: number;
   recipientId: number | null;
+  groupId?: number | null;
   senderUsername: string;
   senderName: string;
   senderChar: string;
   body: string;
   createdAt: number;
+  expiresAt?: number;
+}
+
+export interface ChatGroupMember {
+  userId: number;
+  username: string;
+  displayName: string;
+  isOnline: boolean;
+}
+
+export interface ChatGroupItem {
+  id: number;
+  name: string;
+  createdBy: number;
+  createdAt: number;
+  members: ChatGroupMember[];
 }
 
 export interface PufferRoomSummary {
