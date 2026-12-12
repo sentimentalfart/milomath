@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   CarFront,
+  CircleDot,
   Crown,
   Gamepad2,
   Gem,
@@ -27,6 +28,7 @@ import { OpenSourceGameHost } from '../components/games/OpenSourceGameHost';
 
 type ActiveGameMode =
   | 'hub'
+  | 'agar_io'
   | 'radius_raid'
   | 'underrun'
   | 'outrun_highway'
@@ -73,6 +75,7 @@ export function ArcadePage({
       .catch(() => {});
 
     const ids: ArcadeGameId[] = [
+      'agar_io',
       'radius_raid',
       'underrun',
       'outrun_highway',
@@ -112,6 +115,32 @@ export function ArcadePage({
     }
     onLocalReward(payload.earnedXp, payload.earnedGems);
   };
+
+  if (activeMode === 'agar_io') {
+    return (
+      <OpenSourceGameHost
+        gameId="agar_io"
+        title="Agar.io Math Arena"
+        subtitle="Classic Agar.io cell arena (owenashurst/agar.io-clone) modded with AI bots, Math Surges & Cell Reboot"
+        iframeSrc="./games/agar-io/index.html"
+        repoAttribution="MIT · owenashurst/agar.io-clone"
+        repoUrl="https://github.com/owenashurst/agar.io-clone"
+        controlsHint="Mouse / Touch drag to move • Space Split • W Eject Mass • T Light/Dark Grid"
+        powerups={[
+          { action: 'mass_surge', label: 'Mass Surge +50', badge: '1 Q' },
+          { action: 'recombine', label: 'Instant Recombine', badge: '1 Q' },
+        ]}
+        instantGemLabel="Mega Mass +65"
+        instantGemCost={10}
+        questionPool={questionPool}
+        userGems={progress.gems}
+        leaderboard={leaderboards['agar_io'] ?? []}
+        onSpendGems={onSpendGems}
+        onCreditRewards={(res) => handleArcadeReward({ gameId: 'agar_io', ...res })}
+        onExit={() => setActiveMode('hub')}
+      />
+    );
+  }
 
   if (activeMode === 'radius_raid') {
     return (
@@ -321,7 +350,29 @@ export function ArcadePage({
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {/* 1. Radius Raid */}
+        {/* 1. Agar.io Math Arena */}
+        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-cyan-400/60 bg-gradient-to-br from-cyan-950/70 via-sky-950/50 to-transparent p-5">
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/20 px-3 py-1 text-[11px] font-extrabold text-cyan-300">
+              <CircleDot className="h-3.5 w-3.5" /> OPEN-SOURCE MIT • AGAR.IO ARENA
+            </div>
+            <h2 className="text-xl font-extrabold">Agar.io Math Arena</h2>
+            <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
+              Grow your cell by eating glowing pellets &amp; smaller rival bots, split-attack with
+              Space, feed spiky green viruses, and solve math for Mass Surges or 3-Question Cell
+              Reboots!
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveMode('agar_io')}
+            className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#0284C7] bg-[#0EA5E9] px-4 py-3 text-xs font-extrabold text-white"
+          >
+            Play Agar.io Arena
+          </button>
+        </div>
+
+        {/* 2. Radius Raid */}
         <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-sky-400/50 bg-gradient-to-br from-sky-950/65 to-transparent p-5">
           <div className="space-y-2">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/20 px-3 py-1 text-[11px] font-extrabold text-sky-300">

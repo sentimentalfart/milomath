@@ -202,6 +202,7 @@ export function App() {
     | 'outrun_highway'
     | 'tower_bloxx'
     | 'math_2048'
+    | 'agar_io'
     | 'deep_reef'
     | 'math_chess'
   >('hub');

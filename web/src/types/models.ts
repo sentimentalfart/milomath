@@ -308,7 +308,8 @@ export type ArcadeGameId =
   | 'underrun'
   | 'outrun_highway'
   | 'tower_bloxx'
-  | 'math_2048';
+  | 'math_2048'
+  | 'agar_io';
 
 export interface ChatMessageItem {
   id: string | number;

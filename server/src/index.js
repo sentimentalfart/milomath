@@ -105,6 +105,7 @@ const GAME_ID_ENUM = z.enum([
   'outrun_highway',
   'tower_bloxx',
   'math_2048',
+  'agar_io',
 ]);
 
 const ArcadeScoreSchema = z.object({

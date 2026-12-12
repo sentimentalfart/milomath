@@ -11,7 +11,8 @@ Adaptive math learning platform covering **19 complete math courses** from Kinde
 - **Admin Invite Manager**: The sole administrator can generate expiring/revokable invite codes from Settings and view registered member counts.
 - **Real Online Accounts, Friends & Competitive Leagues**: Add classmates as friends, send requests, and compete in Global or Friends weekly leagues built to scale cleanly from 2 to unlimited players with live online status.
 - **Gem Shop, Unlockable Themes, Characters & Reef Fish Skins**: Earn Gems from lessons, Path treasure chests, and games to unlock studio themes, Milo character skins, Streak Freeze Shields, and custom Reef Fish Skins.
-- **MiloMath Arcade (5 Modded Open-Source MIT Classics + Deep Reef & Math Chess)**:
+- **MiloMath Arcade (6 Modded Open-Source MIT Classics + Deep Reef & Math Chess)**:
+  - **Agar.io Math Arena** (`owenashurst/agar.io-clone`, MIT — offline/school-WiFi-friendly cell arena with 16 smart bots, Split/Eject/Virus mechanics, Math Mass Surge, Instant Recombine, and 3-question Cell Reboots).
   - **Radius Raid** (`jackrugile/radius-raid-js13k`, MIT — modded with Math Overdrive power-ups & 3-question Shield Reboots).
   - **Underrun WebGL** (`phoboslab/underrun`, MIT — modded with live scoring, Math Overcharge EMP + Heal, and Terminal Reboot revives).
   - **OutRun Math Highway** (`jakesgordon/javascript-racer`, MIT — modded with 7-second Math Nitro boosts, shields, touch controls, and Pit-Stop Reboots).
