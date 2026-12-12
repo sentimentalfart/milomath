@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Clock, ExternalLink, Luggage, School, Shield, Snowflake, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Clock, ExternalLink, Luggage, School, Search, Shield, Snowflake, X } from 'lucide-react';
 import type {
   CourseSpec,
   GradeBand,
@@ -33,6 +33,44 @@ export function CourseSchoolModal({
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<'courses' | 'schools'>('courses');
+  const [schoolQuery, setSchoolQuery] = useState('');
+  const [districtFilter, setDistrictFilter] = useState<string>('ALL');
+
+  const filteredSchools = useMemo(() => {
+    const q = schoolQuery.trim().toLowerCase();
+    return schools.filter((sch) => {
+      if (districtFilter !== 'ALL') {
+        const hay = `${sch.district} ${sch.name}`.toLowerCase();
+        if (
+          districtFilter === 'COBB' &&
+          !hay.includes('cobb') &&
+          !hay.includes('marietta') &&
+          sch.id !== 'ecms' &&
+          sch.id !== 'wheeler_hs'
+        )
+          return false;
+        if (districtFilter === 'FULTON' && !hay.includes('fulton')) return false;
+        if (districtFilter === 'GWINNETT' && !hay.includes('gwinnett') && !hay.includes('buford'))
+          return false;
+        if (districtFilter === 'FORSYTH' && !hay.includes('forsyth')) return false;
+        if (
+          districtFilter === 'DEKALB_APS' &&
+          !hay.includes('dekalb') &&
+          !hay.includes('decatur') &&
+          !hay.includes('atlanta public')
+        )
+          return false;
+        if (districtFilter === 'CHEROKEE' && !hay.includes('cherokee')) return false;
+      }
+      if (!q) return true;
+      return (
+        sch.name.toLowerCase().includes(q) ||
+        sch.district.toLowerCase().includes(q) ||
+        sch.shortCode.toLowerCase().includes(q) ||
+        sch.id.toLowerCase().includes(q)
+      );
+    });
+  }, [schools, schoolQuery, districtFilter]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
@@ -123,53 +161,121 @@ export function CourseSchoolModal({
             })
           ) : (
             <div className="space-y-3">
-              {schools.map((school) => {
-                const selected = school.id === selectedSchoolId;
-                return (
-                  <div
-                    key={school.id}
-                    className={`rounded-2xl border p-4 ${
-                      selected
-                        ? 'border-emerald-500 bg-emerald-500/10'
-                        : 'border-[var(--milo-border)] bg-[var(--milo-surface-elevated)]'
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="text-sm font-extrabold">{school.name}</div>
-                        <div className="text-xs text-[var(--milo-text-muted)]">
-                          {school.district} • Exam: {school.defaultExamName}
-                        </div>
-                      </div>
-                      <span className="rounded-full border border-[var(--milo-border)] px-2.5 py-0.5 text-xs font-bold">
-                        {school.shortCode}
-                      </span>
-                    </div>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSelectSchool(school.id, false);
-                          onClose();
-                        }}
-                        className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-blue-500"
-                      >
-                        Use School Calendar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onSelectSchool(school.id, true);
-                          onClose();
-                        }}
-                        className="rounded-xl border border-emerald-500/50 bg-emerald-500/15 px-3 py-1.5 text-xs font-extrabold text-emerald-300 hover:bg-emerald-500/25"
-                      >
-                        Use School + Default Course
-                      </button>
-                    </div>
+              <div className="space-y-2 rounded-2xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)]/60 p-3">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--milo-text-muted)]" />
+                  <input
+                    type="text"
+                    value={schoolQuery}
+                    onChange={(e) => setSchoolQuery(e.target.value)}
+                    placeholder={`Search ${schools.length} Georgia schools (e.g., Dodgen, Walton, Fulton, Gwinnett)...`}
+                    className="w-full rounded-xl border border-[var(--milo-border)] bg-[var(--milo-surface)] py-2 pr-8 pl-9 text-xs font-bold focus:border-blue-400 focus:outline-none"
+                  />
+                  {schoolQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSchoolQuery('')}
+                      aria-label="Clear school search"
+                      className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[var(--milo-text-muted)] hover:text-white"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    ['ALL', `All GA (${schools.length})`],
+                    ['COBB', 'Cobb'],
+                    ['FULTON', 'Fulton'],
+                    ['GWINNETT', 'Gwinnett'],
+                    ['FORSYTH', 'Forsyth'],
+                    ['DEKALB_APS', 'DeKalb / APS'],
+                    ['CHEROKEE', 'Cherokee'],
+                  ].map(([k, lbl]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setDistrictFilter(k)}
+                      className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold transition ${
+                        districtFilter === k
+                          ? 'bg-blue-600 text-white'
+                          : 'border border-[var(--milo-border)] bg-[var(--milo-surface)] text-[var(--milo-text-muted)]'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                  <span className="ml-auto text-[10px] font-bold text-[var(--milo-text-muted)]">
+                    Showing {filteredSchools.length}
+                  </span>
+                </div>
+              </div>
+
+              {filteredSchools.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[var(--milo-border)] p-6 text-center text-xs text-[var(--milo-text-muted)]">
+                  No schools matched &ldquo;{schoolQuery}&rdquo;.
+                  <div className="mt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSchoolQuery('');
+                        setDistrictFilter('ALL');
+                      }}
+                      className="rounded-lg bg-blue-600 px-3 py-1 text-xs font-extrabold text-white"
+                    >
+                      Reset Filter
+                    </button>
                   </div>
-                );
-              })}
+                </div>
+              ) : (
+                filteredSchools.map((school) => {
+                  const selected = school.id === selectedSchoolId;
+                  return (
+                    <div
+                      key={school.id}
+                      className={`rounded-2xl border p-4 ${
+                        selected
+                          ? 'border-emerald-500 bg-emerald-500/10'
+                          : 'border-[var(--milo-border)] bg-[var(--milo-surface-elevated)]'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-sm font-extrabold">{school.name}</div>
+                          <div className="text-xs text-[var(--milo-text-muted)]">
+                            {school.district} • Exam: {school.defaultExamName}
+                          </div>
+                        </div>
+                        <span className="rounded-full border border-[var(--milo-border)] px-2.5 py-0.5 text-xs font-bold">
+                          {school.shortCode}
+                        </span>
+                      </div>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectSchool(school.id, false);
+                            onClose();
+                          }}
+                          className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-blue-500"
+                        >
+                          Use School Calendar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSelectSchool(school.id, true);
+                            onClose();
+                          }}
+                          className="rounded-xl border border-emerald-500/50 bg-emerald-500/15 px-3 py-1.5 text-xs font-extrabold text-emerald-300 hover:bg-emerald-500/25"
+                        >
+                          Use School + Default Course
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           )}
         </div>

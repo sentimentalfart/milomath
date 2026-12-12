@@ -453,6 +453,14 @@ export function App() {
     };
   }, [progress.learnerAge, progress.activeCourseId]);
 
+  const effectiveArcadeCourseId = useMemo(() => {
+    const age = progress.learnerAge;
+    if (age !== null && age !== undefined && Number.isFinite(Number(age))) {
+      return courseIdForAge(Number(age));
+    }
+    return progress.activeCourseId;
+  }, [progress.learnerAge, progress.activeCourseId]);
+
   const effectiveArcadeUnits = useMemo(() => {
     const age = progress.learnerAge;
     if (age !== null && age !== undefined && Number.isFinite(Number(age))) {
@@ -478,8 +486,8 @@ export function App() {
 
   const allLessons = useMemo(() => units.flatMap((u) => u.lessons), [units]);
   const arcadePool = useMemo(
-    () => buildUnlimitedPool(effectiveArcadeUnits, null),
-    [effectiveArcadeUnits]
+    () => buildUnlimitedPool(effectiveArcadeUnits, null, effectiveArcadeCourseId),
+    [effectiveArcadeUnits, effectiveArcadeCourseId]
   );
 
   const countdownShort = useMemo(() => {
@@ -1184,7 +1192,7 @@ export function App() {
                       setActiveSession({ kind: 'lesson', lessons: [lesson], isDaily: false })
                     }
                     onStartUnlimited={(unitIdFilter) => {
-                      const pool = buildUnlimitedPool(units, unitIdFilter);
+                      const pool = buildUnlimitedPool(units, unitIdFilter, progress.activeCourseId);
                       if (pool.length > 0) {
                         setActiveSession({
                           kind: 'assessment',
@@ -1217,7 +1225,11 @@ export function App() {
                       }
                     }}
                     onStartWeeklyCumulative={() => {
-                      const qs = buildWeeklyCumulativeQuestions(units, progress);
+                      const qs = buildWeeklyCumulativeQuestions(
+                        units,
+                        progress,
+                        progress.activeCourseId
+                      );
                       if (qs.length > 0) {
                         setActiveSession({
                           kind: 'assessment',
@@ -1229,7 +1241,7 @@ export function App() {
                       }
                     }}
                     onStartFinalExam={() => {
-                      const qs = buildFinalExamQuestions(units);
+                      const qs = buildFinalExamQuestions(units, progress.activeCourseId);
                       if (qs.length > 0) {
                         setActiveSession({
                           kind: 'assessment',

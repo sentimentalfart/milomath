@@ -7,6 +7,7 @@ import type {
   UserProgressSnapshot,
 } from '../types/models';
 import { isCapstoneUnit } from './pacing';
+import { generateProceduralQuestionsForCourse } from './dynamicQuestions';
 
 const courseCache = new Map<string, UnitSpec[]>();
 let catalogCache: CourseSpec[] | null = null;
@@ -80,7 +81,8 @@ export function buildPlacementQuestions(units: UnitSpec[]): MathQuestion[] {
 
 export function buildWeeklyCumulativeQuestions(
   units: UnitSpec[],
-  progress: UserProgressSnapshot
+  progress: UserProgressSnapshot,
+  courseId?: string
 ): MathQuestion[] {
   const core = units.filter((u) => !isCapstoneUnit(u));
   const completedLessons = core
@@ -95,20 +97,27 @@ export function buildWeeklyCumulativeQuestions(
   const questions: MathQuestion[] = [];
   for (const lesson of sourceLessons) {
     if (lesson.practiceQuestions[0]) questions.push(lesson.practiceQuestions[0]);
-    if (questions.length >= 12) break;
+    if (questions.length >= 10) break;
   }
-  return questions;
+  if (courseId) {
+    questions.push(...generateProceduralQuestionsForCourse(courseId, 5));
+  }
+  return questions.slice(0, 14);
 }
 
-export function buildFinalExamQuestions(units: UnitSpec[]): MathQuestion[] {
+export function buildFinalExamQuestions(units: UnitSpec[], courseId?: string): MathQuestion[] {
   const questions: MathQuestion[] = [];
   for (const unit of units) {
     for (const q of unit.miniTestQuestions.slice(0, 2)) {
       questions.push(q);
-      if (questions.length >= 18) return questions;
+      if (questions.length >= 14) break;
     }
+    if (questions.length >= 14) break;
   }
-  return questions;
+  if (courseId) {
+    questions.push(...generateProceduralQuestionsForCourse(courseId, 6));
+  }
+  return questions.slice(0, 20);
 }
 
 export function buildWeakSpotLessons(
@@ -123,13 +132,20 @@ export function buildWeakSpotLessons(
   });
 }
 
-export function buildUnlimitedPool(units: UnitSpec[], unitIdFilter: number | null): MathQuestion[] {
+export function buildUnlimitedPool(
+  units: UnitSpec[],
+  unitIdFilter: number | null,
+  courseId?: string
+): MathQuestion[] {
   const filteredUnits = unitIdFilter ? units.filter((u) => u.id === unitIdFilter) : units;
   const pool: MathQuestion[] = [];
   for (const u of filteredUnits) {
     for (const l of u.lessons) {
-      pool.push(l.guidedQuestion, ...l.practiceQuestions);
+      pool.push(l.guidedQuestion, ...l.practiceQuestions, ...l.pretestQuestions);
     }
   }
-  return pool;
+  if (courseId) {
+    pool.push(...generateProceduralQuestionsForCourse(courseId, 28));
+  }
+  return pool.sort(() => Math.random() - 0.5);
 }

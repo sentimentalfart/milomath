@@ -3,9 +3,9 @@
 Adaptive math learning platform covering **19 complete math courses** from Kindergarten through College & Pure Mathematics—including standard middle school (6th Grade, 7th Grade, 8th Grade) and accelerated magnet pathways—available both as a **Web App** (`web/`) and a native **Android App** (`app/`).
 
 ## Key Features
-- **Adaptive Pathways & Student Onboarding**: 19 courses from Kindergarten through 6th–8th Grade, Math 6/7 & 7/8, High School Magnet, and College / Pure Analysis, with personalized onboarding, local school calendars, and auto-break travel protection.
+- **Adaptive Pathways & 177+ Georgia Schools**: 19 courses from Kindergarten through 6th–8th Grade, Math 6/7 & 7/8, High School Magnet, and College / Pure Analysis, with searchable Georgia school calendars (including **Dodgen Middle School**, East Cobb, Cobb, Fulton, Gwinnett, Forsyth, DeKalb, APS, Cherokee & statewide GA districts) and auto-break travel protection.
 - **Smart Placement & Pretests**: Placement tests include an instant **"I don't know"** skip option so nobody has to guess, and 3-question lesson pretests unlock skipping only when at most 1 question is missed.
-- **Dynamic Procedural Questions**: Freshly generated problem variations and shuffled choices mean answers can't just be memorized across retries.
+- **Dynamic Procedural Questions (All 19 Subjects)**: Freshly generated subject-specific problem variations and shuffled choices (`generateProceduralQuestionsForCourse`) feed lessons, Practice Studio, Tests, and Arcade games so answers can't just be memorized across retries.
 - **Teach-First Examples & Show Me How**: Every lesson pairs Watch-First step-by-step worked examples with hints, a collapsible Scientific Calculator (auto-locked on no-calculator fluency skills), an interactive Scratchpad, and direct IXL practice links.
 - **Invite-Only Accounts & 1-Lesson Preview**: Registration is invite-only using admin-generated single/multi-use codes (`MILO-XXXX-XXXX-XXXX`), while guests can try 1 quick 3-question preview lesson before signing in.
 - **Admin Invite Manager**: The sole administrator can generate expiring/revokable invite codes from Settings and view registered member counts.

@@ -89,6 +89,7 @@ export function AuthOnboarding({
   const [displayName, setDisplayName] = useState('');
   const [gradeLevel, setGradeLevel] = useState('7th Grade');
   const [schoolId, setSchoolId] = useState(schools[0]?.id || 'ecms');
+  const [schoolSearch, setSchoolSearch] = useState('');
   const [activeCourseId, setActiveCourseId] = useState('grade_7');
   const [dailyGoalMinutes, setDailyGoalMinutes] = useState(10);
 
@@ -375,18 +376,49 @@ export function AuthOnboarding({
                 <div className="space-y-1.5">
                   <label className="flex items-center gap-1.5 text-xs font-extrabold text-[var(--milo-text-secondary)]">
                     <School className="h-3.5 w-3.5 text-[#38BDF8]" />
-                    Select Your School Calendar
+                    Select Your School Calendar ({schools.length} Georgia Schools)
                   </label>
+                  <input
+                    type="text"
+                    value={schoolSearch}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSchoolSearch(val);
+                      const q = val.trim().toLowerCase();
+                      if (q) {
+                        const firstMatch = schools.find(
+                          (s) =>
+                            s.name.toLowerCase().includes(q) ||
+                            s.district.toLowerCase().includes(q) ||
+                            s.shortCode.toLowerCase().includes(q)
+                        );
+                        if (firstMatch) setSchoolId(firstMatch.id);
+                      }
+                    }}
+                    placeholder="Type to search GA schools (e.g. Dodgen, Wheeler, Walton, Fulton)..."
+                    className="w-full rounded-xl border border-[var(--milo-border)] bg-[var(--milo-surface)] px-3 py-2 text-xs font-bold focus:border-[#2563EB] focus:outline-none"
+                  />
                   <select
                     value={schoolId}
                     onChange={(e) => setSchoolId(e.target.value)}
                     className="w-full rounded-2xl border-2 border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3.5 py-2.5 text-sm font-bold focus:border-[#2563EB] focus:outline-none"
                   >
-                    {schools.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.shortCode})
-                      </option>
-                    ))}
+                    {schools
+                      .filter((s) => {
+                        const q = schoolSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          s.id === schoolId ||
+                          s.name.toLowerCase().includes(q) ||
+                          s.district.toLowerCase().includes(q) ||
+                          s.shortCode.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.shortCode})
+                        </option>
+                      ))}
                   </select>
                 </div>
 

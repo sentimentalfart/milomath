@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { checkQuestionAnswer, checkSingleAnswer } from '../engine/answerChecker';
 import { evaluateExpression } from '../engine/calculator';
-import { generateFreshQuestions } from '../engine/dynamicQuestions';
+import {
+  generateFreshQuestions,
+  generateProceduralQuestionsForCourse,
+} from '../engine/dynamicQuestions';
 import { calculatePace, isWeekendEpochDay } from '../engine/pacing';
 import { DEFAULT_OWNED_ITEMS, getShopItem, SHOP_CATALOG } from '../engine/shopCatalog';
 import { buildDiveSchedule, evaluateReefAnswer, REEF_CATEGORIES } from '../engine/reefPrompts';
@@ -62,7 +65,18 @@ describe('Exported 19-Course Curriculum (Including Standard Grade 7 & Grade 8)',
     expect(catalog.length).toBe(19);
     expect(catalog.some((c) => c.id === 'grade_7')).toBe(true);
     expect(catalog.some((c) => c.id === 'grade_8')).toBe(true);
-    expect(schools.length).toBe(6);
+    expect(schools.length).toBeGreaterThanOrEqual(170);
+    const seenSchoolIds = new Set<string>();
+    for (const s of schools) {
+      expect(s.id.length).toBeLessThanOrEqual(30);
+      expect(seenSchoolIds.has(s.id)).toBe(false);
+      seenSchoolIds.add(s.id);
+    }
+    expect(seenSchoolIds.has('dodgen_ms')).toBe(true);
+    expect(seenSchoolIds.has('walton_hs')).toBe(true);
+    expect(seenSchoolIds.has('gsmst_hs')).toBe(true);
+    expect(seenSchoolIds.has('lambert_hs')).toBe(true);
+    expect(seenSchoolIds.has('alpharetta_hs')).toBe(true);
 
     const seenUnitIds = new Set<number>();
     for (const c of catalog) {
@@ -214,5 +228,24 @@ describe('Online Math Chess & Studio Sound FX', () => {
     expect(evaluateReefAnswer(planets, 'Enceladus').tier).toBe('rare');
     expect(evaluateReefAnswer(planets, 'Sedna').tier).toBe('abyssal');
     expect(evaluateReefAnswer(planets, 'not_a_planet_xyz').valid).toBe(false);
+  });
+
+  it('generates randomized procedural math problems cleanly across all 19 courses', () => {
+    const catalog = JSON.parse(
+      fs.readFileSync(path.join(DATA_DIR, 'catalog.json'), 'utf-8')
+    ) as CourseSpec[];
+    expect(catalog.length).toBe(19);
+    for (const c of catalog) {
+      const qs = generateProceduralQuestionsForCourse(c.id, 10);
+      expect(qs).toHaveLength(10);
+      for (const q of qs) {
+        expect(q.prompt.length).toBeGreaterThan(5);
+        expect(q.prompt).not.toContain('NaN');
+        expect(q.choices).toHaveLength(4);
+        expect(new Set(q.choices).size).toBe(4);
+        expect(q.choices).toContain(q.correctAnswer);
+        expect(q.stepByStepExplanation.length).toBeGreaterThan(0);
+      }
+    }
   });
 });
