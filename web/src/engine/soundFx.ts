@@ -133,4 +133,8 @@ export const soundFx = {
     tone(659, 784, 0.12, 'triangle', 0.14, 0.1);
     tone(784, 1046, 0.25, 'sine', 0.16, 0.2);
   },
+  playChatPing() {
+    tone(660, 880, 0.09, 'sine', 0.1);
+    tone(880, 1175, 0.13, 'sine', 0.1, 0.08);
+  },
 };

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bell,
+  BellOff,
   Clock,
   Lock,
   LogOut,
@@ -36,13 +38,14 @@ const QUICK_CHEERS = [
 
 const CHAT_TTL_MS = 60 * 60 * 1000;
 
-type ChatTarget =
+export type ChatTarget =
   | { kind: 'friends' }
   | { kind: 'lounge' }
   | { kind: 'group'; groupId: number }
   | { kind: 'dm'; friendUserId: number };
 
 const FRIENDS_LOCK_KEY = 'milomath_chat_friends_only_lock_v1';
+const FRIEND_ALERTS_KEY = 'milomath_friend_alerts_v1';
 
 function channelKeyForTarget(target: ChatTarget, currentUserId: number): string {
   if (target.kind === 'friends') return 'friends_feed';
@@ -66,12 +69,27 @@ export function FriendlyChat({
   currentUserId,
   friends,
   realtime,
+  initialTarget = null,
+  onConsumeInitialTarget,
 }: {
   authToken: string | null;
   currentUserId: number;
   friends: FriendProfile[];
   realtime: MiloRealtimeClient;
+  initialTarget?: ChatTarget | null;
+  onConsumeInitialTarget?: () => void;
 }) {
+  const [alertsEnabled, setAlertsEnabled] = useState<boolean>(() => {
+    try {
+      return typeof localStorage === 'undefined' || localStorage.getItem(FRIEND_ALERTS_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [browserPerm, setBrowserPerm] = useState<string>(() => {
+    if (typeof window === 'undefined' || typeof Notification === 'undefined') return 'unsupported';
+    return Notification.permission;
+  });
   const [friendsOnlyLock, setFriendsOnlyLock] = useState<boolean>(() => {
     try {
       return typeof localStorage !== 'undefined' && localStorage.getItem(FRIENDS_LOCK_KEY) === '1';
@@ -118,6 +136,20 @@ export function FriendlyChat({
   useEffect(() => {
     return realtime.subscribeStatus((next) => setWsStatus(next));
   }, [realtime]);
+
+  useEffect(() => {
+    if (!initialTarget) return;
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      setTarget(initialTarget);
+      setStatusError(null);
+      onConsumeInitialTarget?.();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialTarget, onConsumeInitialTarget]);
 
   // Prune messages past 1-hour TTL using server-synchronized clock offset
   useEffect(() => {
@@ -383,6 +415,62 @@ export function FriendlyChat({
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                if (!alertsEnabled) {
+                  setAlertsEnabled(true);
+                  try {
+                    localStorage.setItem(FRIEND_ALERTS_KEY, '1');
+                  } catch {
+                    // ignore
+                  }
+                  if (
+                    typeof window !== 'undefined' &&
+                    typeof Notification !== 'undefined' &&
+                    Notification.permission === 'default'
+                  ) {
+                    try {
+                      const perm = await Notification.requestPermission();
+                      setBrowserPerm(perm);
+                    } catch {
+                      // ignore
+                    }
+                  }
+                } else if (
+                  typeof window !== 'undefined' &&
+                  typeof Notification !== 'undefined' &&
+                  Notification.permission === 'default'
+                ) {
+                  try {
+                    const perm = await Notification.requestPermission();
+                    setBrowserPerm(perm);
+                  } catch {
+                    // ignore
+                  }
+                } else {
+                  setAlertsEnabled(false);
+                  try {
+                    localStorage.setItem(FRIEND_ALERTS_KEY, '0');
+                  } catch {
+                    // ignore
+                  }
+                }
+              }}
+              title="Sound + popup notifications whenever a friend texts you"
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold transition ${
+                alertsEnabled
+                  ? 'border-sky-400/60 bg-sky-500/20 text-sky-200'
+                  : 'border-[var(--milo-border)] bg-[var(--milo-surface)] text-[var(--milo-text-muted)]'
+              }`}
+            >
+              {alertsEnabled ? <Bell className="h-3 w-3" /> : <BellOff className="h-3 w-3" />}
+              {!alertsEnabled
+                ? 'Alerts Off'
+                : browserPerm === 'granted'
+                  ? 'OS + Sound Alerts ON'
+                  : 'Enable Popup Alerts'}
+            </button>
             <button
               type="button"
               onClick={() => {

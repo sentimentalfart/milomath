@@ -19,7 +19,7 @@ import {
   searchUsers,
   sendFriendRequest,
 } from '../engine/apiClient';
-import { FriendlyChat } from '../components/FriendlyChat';
+import { FriendlyChat, type ChatTarget } from '../components/FriendlyChat';
 import { CHARACTER_FRAMES } from '../components/MiloAvatar';
 import type { MiloRealtimeClient } from '../engine/realtimeClient';
 import { buildWeeklyLeaderboard, evaluateBadges } from '../engine/socialAndBadges';
@@ -35,12 +35,16 @@ export function LeaguesPage({
   currentUserId,
   authToken,
   realtime,
+  initialChatTarget = null,
+  onConsumeChatTarget,
   onJumpToMultiplayer,
 }: {
   progress: UserProgressSnapshot;
   currentUserId: number;
   authToken: string | null;
   realtime: MiloRealtimeClient;
+  initialChatTarget?: ChatTarget | null;
+  onConsumeChatTarget?: () => void;
   onJumpToMultiplayer: () => void;
 }) {
   const { tierName } = buildWeeklyLeaderboard(progress);
@@ -342,6 +346,8 @@ export function LeaguesPage({
               currentUserId={currentUserId}
               friends={friendsData.friends}
               realtime={realtime}
+              initialTarget={initialChatTarget}
+              onConsumeInitialTarget={onConsumeChatTarget}
             />
           )}
 

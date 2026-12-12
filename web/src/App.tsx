@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ClipboardCheck,
   Clock,
@@ -11,6 +11,7 @@ import {
   Gem,
   Luggage,
   Menu,
+  MessageCircle,
   RefreshCw,
   School,
   Settings,
@@ -22,11 +23,13 @@ import {
   X,
 } from 'lucide-react';
 import { AuthOnboarding } from './components/AuthOnboarding';
+import { type ChatTarget } from './components/FriendlyChat';
 import { LessonPlayer, type ActivePlayerSession } from './components/LessonPlayer';
 import { CountdownCalendarModal, CourseSchoolModal, StreakVaultModal } from './components/Modals';
 import {
   ApiError,
   equipShopItem,
+  fetchChatMessages,
   fetchMe,
   isCloudConfigured,
   loginAccount,
@@ -69,6 +72,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { ShopPage } from './pages/ShopPage';
 import { TestsPage } from './pages/TestsPage';
 import type {
+  ChatMessageItem,
   CourseSpec,
   LessonSpec,
   SchoolProfile,
@@ -208,6 +212,19 @@ export function App() {
   const [showStreakModal, setShowStreakModal] = useState(false);
   const [showCountdownModal, setShowCountdownModal] = useState(false);
   const [arcadeStreakToast, setArcadeStreakToast] = useState<string | null>(null);
+  const [unreadFriendMsgs, setUnreadFriendMsgs] = useState<number>(0);
+  const [pendingChatTarget, setPendingChatTarget] = useState<ChatTarget | null>(null);
+  const [chatToast, setChatToast] = useState<{
+    id: string;
+    senderName: string;
+    senderUsername: string;
+    channelLabel: string;
+    preview: string;
+    target: ChatTarget;
+  } | null>(null);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const pollPrimedRef = useRef<boolean>(false);
+  const tabRef = useRef<TabId>('path');
   const [nowMillis, setNowMillis] = useState(() => Date.now());
 
   const [deferredInstallPrompt, setDeferredInstallPrompt] =
@@ -230,10 +247,137 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    tabRef.current = tab;
+  }, [tab]);
+
+  useEffect(() => {
     if (!arcadeStreakToast) return;
     const t = setTimeout(() => setArcadeStreakToast(null), 5000);
     return () => clearTimeout(t);
   }, [arcadeStreakToast]);
+
+  useEffect(() => {
+    if (!chatToast) return;
+    const t = setTimeout(() => setChatToast(null), 6500);
+    return () => clearTimeout(t);
+  }, [chatToast]);
+
+  const notifyFriendMessage = useCallback(
+    (msg: ChatMessageItem) => {
+      if (!msg || !msg.id) return;
+      if (currentUserId > 0 && msg.senderId === currentUserId) return;
+      if (msg.channel !== 'dm' && msg.channel !== 'friends' && msg.channel !== 'group') return;
+
+      const mid = String(msg.id);
+      if (seenNotifIdsRef.current.has(mid)) return;
+      seenNotifIdsRef.current.add(mid);
+      if (seenNotifIdsRef.current.size > 300) {
+        const first = seenNotifIdsRef.current.values().next().value;
+        if (first) seenNotifIdsRef.current.delete(first);
+      }
+
+      const isCurrentlyReadingChat =
+        tabRef.current === 'leagues' && (typeof document === 'undefined' || !document.hidden);
+      if (isCurrentlyReadingChat) return;
+
+      const msgTarget: ChatTarget =
+        msg.channel === 'dm'
+          ? { kind: 'dm', friendUserId: msg.senderId }
+          : msg.channel === 'group' && msg.groupId
+            ? { kind: 'group', groupId: Number(msg.groupId) }
+            : { kind: 'friends' };
+      const channelLabel =
+        msg.channel === 'dm'
+          ? 'Direct Message'
+          : msg.channel === 'group'
+            ? 'Private Group'
+            : 'Friends-Only Chat';
+
+      soundFx.playChatPing();
+      setUnreadFriendMsgs((n) => n + 1);
+      setChatToast({
+        id: mid,
+        senderName: msg.senderName || msg.senderUsername || 'Friend',
+        senderUsername: msg.senderUsername || 'friend',
+        channelLabel,
+        preview: String(msg.body || '').slice(0, 95),
+        target: msgTarget,
+      });
+
+      const alertsWanted = (() => {
+        try {
+          return (
+            typeof localStorage === 'undefined' ||
+            localStorage.getItem('milomath_friend_alerts_v1') !== '0'
+          );
+        } catch {
+          return true;
+        }
+      })();
+
+      if (
+        alertsWanted &&
+        typeof window !== 'undefined' &&
+        typeof Notification !== 'undefined' &&
+        Notification.permission === 'granted' &&
+        (typeof document === 'undefined' || document.hidden || tabRef.current !== 'leagues')
+      ) {
+        try {
+          const notif = new Notification(`💬 ${msg.senderName} (${channelLabel})`, {
+            body: String(msg.body || '').slice(0, 140),
+            icon: `${import.meta.env.BASE_URL || './'}milo/milo_art_happy.png`,
+            tag: `milomath_chat_${msg.channelKey}`,
+          });
+          notif.onclick = () => {
+            window.focus();
+            setActiveSession(null);
+            setPendingChatTarget(msgTarget);
+            setUnreadFriendMsgs(0);
+            setTab('leagues');
+            setChatToast(null);
+            notif.close();
+          };
+        } catch {
+          // ignore notification error on unsupported browsers
+        }
+      }
+    },
+    [currentUserId]
+  );
+
+  // Global real-time listener for incoming friend messages across every screen
+  useEffect(() => {
+    if (!authToken) return;
+    const unsub = realtime.subscribe((ev) => {
+      if (ev.type === 'chat:message' && ev.message) {
+        notifyFriendMessage(ev.message as ChatMessageItem);
+      }
+    });
+    return unsub;
+  }, [realtime, authToken, notifyFriendMessage]);
+
+  // Fallback 15s Friends-Only Chat poll when WebSockets are offline & away from Chat tab
+  useEffect(() => {
+    if (!authToken || !cloudConfigured || wsStatus === 'connected') return;
+    const checkFriendsFeed = () => {
+      if (tabRef.current === 'leagues') return;
+      fetchChatMessages(authToken, { channel: 'friends' })
+        .then(({ messages }) => {
+          if (!pollPrimedRef.current) {
+            for (const m of messages) seenNotifIdsRef.current.add(String(m.id));
+            pollPrimedRef.current = true;
+            return;
+          }
+          for (const m of messages) {
+            notifyFriendMessage(m);
+          }
+        })
+        .catch(() => {});
+    };
+    checkFriendsFeed();
+    const t = window.setInterval(checkFriendsFeed, 15_000);
+    return () => window.clearInterval(t);
+  }, [authToken, cloudConfigured, wsStatus, notifyFriendMessage]);
 
   // PWA install prompt listener
   useEffect(() => {
@@ -854,6 +998,58 @@ export function App() {
           </button>
         </div>
       )}
+      {chatToast && (
+        <div
+          className={`fixed right-4 z-50 flex max-w-sm items-start gap-3 rounded-2xl border-2 border-sky-400/75 bg-slate-950/95 p-3.5 text-xs text-slate-100 shadow-2xl backdrop-blur-md ${
+            arcadeStreakToast ? 'top-36' : 'top-16'
+          }`}
+        >
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/20 text-sky-300">
+            <MessageCircle className="h-4 w-4" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 font-extrabold text-sky-300">
+              <span className="truncate">{chatToast.senderName}</span>
+              <span className="rounded-full bg-sky-500/20 px-1.5 py-0.5 text-[9px] text-sky-200">
+                {chatToast.channelLabel}
+              </span>
+            </div>
+            <p className="mt-0.5 line-clamp-2 text-[11px] font-semibold text-slate-200">
+              {chatToast.preview}
+            </p>
+            <div className="mt-2 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveSession(null);
+                  setPendingChatTarget(chatToast.target);
+                  setUnreadFriendMsgs(0);
+                  setTab('leagues');
+                  setChatToast(null);
+                }}
+                className="milo-tactile-btn rounded-lg bg-[#2563EB] px-2.5 py-1 text-[10px] font-extrabold text-white"
+              >
+                Reply
+              </button>
+              <button
+                type="button"
+                onClick={() => setChatToast(null)}
+                className="text-[10px] font-bold text-slate-400 hover:text-white"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setChatToast(null)}
+            className="rounded-lg p-1 text-slate-400 hover:text-white"
+            aria-label="Close message alert"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
       {cloudOffline && (
         <div className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs font-bold text-amber-200 backdrop-blur-md">
           <div className="flex items-center gap-2">
@@ -951,6 +1147,10 @@ export function App() {
                   onClick={() => {
                     setActiveSession(null);
                     if (id === 'arcade') setArcadeInitialMode('hub');
+                    if (id === 'leagues') {
+                      setUnreadFriendMsgs(0);
+                      setChatToast(null);
+                    }
                     setTab(id);
                   }}
                   className={`flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-extrabold transition ${
@@ -960,7 +1160,12 @@ export function App() {
                   }`}
                 >
                   <Icon className="h-4 w-4" />
-                  {label}
+                  <span className="flex-1 text-left">{label}</span>
+                  {id === 'leagues' && unreadFriendMsgs > 0 && (
+                    <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-black text-white shadow">
+                      {unreadFriendMsgs > 9 ? '9+' : unreadFriendMsgs}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -1282,6 +1487,8 @@ export function App() {
                     currentUserId={currentUserId}
                     authToken={authToken}
                     realtime={realtime}
+                    initialChatTarget={pendingChatTarget}
+                    onConsumeChatTarget={() => setPendingChatTarget(null)}
                     onJumpToMultiplayer={() => {
                       setArcadeInitialMode('math_chess');
                       setTab('arcade');
@@ -1509,14 +1716,23 @@ export function App() {
                 type="button"
                 onClick={() => {
                   if (id === 'arcade') setArcadeInitialMode('hub');
+                  if (id === 'leagues') {
+                    setUnreadFriendMsgs(0);
+                    setChatToast(null);
+                  }
                   setMobileMoreOpen(false);
                   setTab(id);
                 }}
-                className={`flex flex-col items-center gap-0.5 rounded-xl py-1 text-[10px] font-extrabold ${
+                className={`relative flex flex-col items-center gap-0.5 rounded-xl py-1 text-[10px] font-extrabold ${
                   active ? 'text-[#38BDF8]' : 'text-[var(--milo-text-muted)]'
                 }`}
               >
                 <Icon className="h-4 w-4" />
+                {id === 'leagues' && unreadFriendMsgs > 0 && (
+                  <span className="absolute top-0.5 right-3 rounded-full bg-rose-500 px-1 text-[9px] font-black text-white">
+                    {unreadFriendMsgs > 9 ? '9+' : unreadFriendMsgs}
+                  </span>
+                )}
                 {label}
               </button>
             );
