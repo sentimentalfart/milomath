@@ -97,6 +97,14 @@ export function FriendlyChat({
   const [sending, setSending] = useState(false);
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>(() => realtime.getStatus());
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const serverClockOffsetRef = useRef(0);
+
+  const syncClockAndGetNow = (serverNow?: number): number => {
+    if (typeof serverNow === 'number' && Number.isFinite(serverNow)) {
+      serverClockOffsetRef.current = serverNow - Date.now();
+    }
+    return Date.now() + serverClockOffsetRef.current;
+  };
 
   // New private group creator modal state
   const [showNewGroup, setShowNewGroup] = useState(false);
@@ -111,10 +119,10 @@ export function FriendlyChat({
     return realtime.subscribeStatus((next) => setWsStatus(next));
   }, [realtime]);
 
-  // Prune messages past 1-hour TTL every 30s cleanly without impure Date.now() in render
+  // Prune messages past 1-hour TTL using server-synchronized clock offset
   useEffect(() => {
     const t = setInterval(() => {
-      const now = Date.now();
+      const now = Date.now() + serverClockOffsetRef.current;
       setNowMs(now);
       setMessages((prev) => prev.filter((m) => (m.expiresAt ?? m.createdAt + CHAT_TTL_MS) > now));
     }, 30_000);
@@ -169,9 +177,9 @@ export function FriendlyChat({
         }
         return fetchChatMessages(authToken, { channel: 'dm', friendUserId: target.friendUserId });
       })
-      .then((rows) => {
+      .then(({ messages: rows, serverNow }) => {
         if (cancelled) return;
-        const now = Date.now();
+        const now = syncClockAndGetNow(serverNow);
         setNowMs(now);
         setMessages(rows.filter((m) => (m.expiresAt ?? m.createdAt + CHAT_TTL_MS) > now));
         setStatusError(null);
@@ -206,8 +214,8 @@ export function FriendlyChat({
                   friendUserId: target.friendUserId,
                 });
       req
-        .then((rows) => {
-          const now = Date.now();
+        .then(({ messages: rows, serverNow }) => {
+          const now = syncClockAndGetNow(serverNow);
           setNowMs(now);
           setMessages(rows.filter((m) => (m.expiresAt ?? m.createdAt + CHAT_TTL_MS) > now));
         })
@@ -220,8 +228,13 @@ export function FriendlyChat({
     const unsub = realtime.subscribe((ev) => {
       if (ev.type === 'chat:message' && ev.message) {
         const msg = ev.message as ChatMessageItem;
+        const srvNow =
+          typeof ev.serverNow === 'number' && Number.isFinite(ev.serverNow)
+            ? ev.serverNow
+            : msg.createdAt;
+        const now = syncClockAndGetNow(srvNow);
         if (msg.channelKey === activeChannelKey) {
-          setNowMs(msg.createdAt);
+          setNowMs(now);
           setMessages((prev) => {
             if (prev.some((m) => String(m.id) === String(msg.id))) return prev;
             return [...prev, msg].slice(-80);
@@ -257,24 +270,9 @@ export function FriendlyChat({
     const trimmed = rawText.trim();
     if (!trimmed || !authToken || sending) return;
     setStatusError(null);
-
-    const wsPayload =
-      target.kind === 'dm'
-        ? { type: 'chat:send', channel: 'dm', friendUserId: target.friendUserId, text: trimmed }
-        : target.kind === 'group'
-          ? { type: 'chat:send', channel: 'group', groupId: target.groupId, text: trimmed }
-          : target.kind === 'friends'
-            ? { type: 'chat:send', channel: 'friends', text: trimmed }
-            : { type: 'chat:send', channel: 'lounge', text: trimmed };
-
-    if (realtime.send(wsPayload)) {
-      setDraft('');
-      return;
-    }
-
     setSending(true);
     try {
-      const msg = await sendChatMessageRest(
+      const { message: msg, serverNow } = await sendChatMessageRest(
         authToken,
         target.kind === 'dm'
           ? { channel: 'dm', friendUserId: target.friendUserId, text: trimmed }
@@ -284,7 +282,8 @@ export function FriendlyChat({
               ? { channel: 'friends', text: trimmed }
               : { channel: 'lounge', text: trimmed }
       );
-      setNowMs(msg.createdAt);
+      const now = syncClockAndGetNow(serverNow);
+      setNowMs(now);
       setMessages((prev) => {
         if (prev.some((m) => String(m.id) === String(msg.id))) return prev;
         return [...prev, msg].slice(-80);

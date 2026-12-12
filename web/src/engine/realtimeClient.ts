@@ -116,7 +116,7 @@ export class MiloRealtimeClient {
   }
 
   send(payload: Record<string, unknown>): boolean {
-    if (this.ws && this.ws.readyState === 1) {
+    if (this.status === 'connected' && this.ws && this.ws.readyState === 1) {
       this.ws.send(JSON.stringify(payload));
       return true;
     }

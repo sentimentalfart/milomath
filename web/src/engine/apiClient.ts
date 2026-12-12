@@ -408,7 +408,7 @@ export async function fetchChatMessages(
     | { channel: 'friends' }
     | { channel: 'dm'; friendUserId: number }
     | { channel: 'group'; groupId: number }
-): Promise<ChatMessageItem[]> {
+): Promise<{ messages: ChatMessageItem[]; serverNow: number }> {
   const qs =
     opts.channel === 'dm'
       ? `channel=dm&friendUserId=${opts.friendUserId}`
@@ -417,10 +417,14 @@ export async function fetchChatMessages(
         : opts.channel === 'friends'
           ? 'channel=friends'
           : 'channel=lounge';
-  const res = await apiJson<{ messages: ChatMessageItem[] }>(`/api/chat/messages?${qs}`, {
-    token,
-  });
-  return Array.isArray(res.messages) ? res.messages : [];
+  const res = await apiJson<{ messages: ChatMessageItem[]; serverNow?: number }>(
+    `/api/chat/messages?${qs}`,
+    { token }
+  );
+  return {
+    messages: Array.isArray(res.messages) ? res.messages : [],
+    serverNow: typeof res.serverNow === 'number' ? res.serverNow : Date.now(),
+  };
 }
 
 export async function sendChatMessageRest(
@@ -431,13 +435,16 @@ export async function sendChatMessageRest(
     groupId?: number;
     text: string;
   }
-): Promise<ChatMessageItem> {
-  const res = await apiJson<{ message: ChatMessageItem }>('/api/chat/send', {
+): Promise<{ message: ChatMessageItem; serverNow: number }> {
+  const res = await apiJson<{ message: ChatMessageItem; serverNow?: number }>('/api/chat/send', {
     method: 'POST',
     token,
     body: payload,
   });
-  return res.message;
+  return {
+    message: res.message,
+    serverNow: typeof res.serverNow === 'number' ? res.serverNow : Date.now(),
+  };
 }
 
 export async function fetchAdminInvites(token: string): Promise<AdminInvitesOverview> {

@@ -1614,6 +1614,7 @@ export function createApp({ dbPath } = {}) {
       return res.json({
         channel: 'friends',
         ttlMs: 3_600_000,
+        serverNow: Date.now(),
         messages,
       });
     }
@@ -1653,6 +1654,7 @@ export function createApp({ dbPath } = {}) {
     return res.json({
       channel,
       ttlMs: 3_600_000,
+      serverNow: Date.now(),
       messages,
     });
   });
@@ -1700,6 +1702,7 @@ export function createApp({ dbPath } = {}) {
 
     return res.status(201).json({
       message: relayed.message,
+      serverNow: Date.now(),
       ephemeral: true,
       expiresInMs: 3_600_000,
     });

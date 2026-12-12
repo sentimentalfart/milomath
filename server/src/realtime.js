@@ -311,7 +311,9 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
     pruneVolatileChats(now);
     const allFeed = volatileChats.get('friends_feed') || [];
     const friendIds = getAcceptedFriendIds(userId);
-    return allFeed.filter((m) => m.senderId === userId || friendIds.has(m.senderId));
+    return allFeed
+      .filter((m) => m.senderId === userId || friendIds.has(m.senderId))
+      .slice(-MAX_CHAT_MESSAGES_PER_CHANNEL);
   }
 
   function purgeChannelMessages(channelKey) {
@@ -395,26 +397,30 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
 
     const existing = volatileChats.get(channelKey) || [];
     existing.push(outgoingMsg);
-    volatileChats.set(channelKey, existing.slice(-MAX_CHAT_MESSAGES_PER_CHANNEL));
+    const maxPerChannel = channelKey === 'friends_feed' ? 500 : MAX_CHAT_MESSAGES_PER_CHANNEL;
+    volatileChats.set(channelKey, existing.slice(-maxPerChannel));
 
     if (normalizedChannel === 'dm') {
       broadcastUsers([senderProfile.userId, recipientId], {
         type: 'chat:message',
+        serverNow: now,
         message: outgoingMsg,
       });
     } else if (normalizedChannel === 'group') {
       broadcastUsers(groupMemberIds || [senderProfile.userId], {
         type: 'chat:message',
+        serverNow: now,
         message: outgoingMsg,
       });
     } else if (normalizedChannel === 'friends') {
       const friendIds = getAcceptedFriendIds(senderProfile.userId);
       broadcastUsers([senderProfile.userId, ...friendIds], {
         type: 'chat:message',
+        serverNow: now,
         message: outgoingMsg,
       });
     } else {
-      broadcastAll({ type: 'chat:message', message: outgoingMsg });
+      broadcastAll({ type: 'chat:message', serverNow: now, message: outgoingMsg });
     }
 
     return { ok: true, message: outgoingMsg };
