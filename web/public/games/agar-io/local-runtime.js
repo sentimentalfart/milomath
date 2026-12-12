@@ -43,6 +43,9 @@
   var hudBestEl = document.getElementById('hudBest');
   var hudShieldEl = document.getElementById('hudShield');
   var themeBtn = document.getElementById('themeBtn');
+  var sfxBtn = document.getElementById('sfxBtn');
+  var minimapCvs = document.getElementById('minimapCvs');
+  var mmCtx = minimapCvs ? minimapCvs.getContext('2d') : null;
   var toastEl = document.getElementById('toast');
 
   var splitBtn = document.getElementById('splitBtn');
@@ -55,6 +58,30 @@
   var chosenName = 'Player';
   var isDarkTheme = false;
   var showMassOnCells = true;
+  var sfxEnabled = true;
+  var audioCtx = null;
+  var lastEatPop = 0;
+
+  function playTone(f1, f2, dur, type, vol) {
+    if (!sfxEnabled) return;
+    try {
+      var Ctor = window.AudioContext || window.webkitAudioContext;
+      if (!Ctor) return;
+      if (!audioCtx) audioCtx = new Ctor();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(function () {});
+      var o = audioCtx.createOscillator();
+      var g = audioCtx.createGain();
+      o.type = type || 'sine';
+      o.frequency.setValueAtTime(f1, audioCtx.currentTime);
+      o.frequency.exponentialRampToValueAtTime(Math.max(40, f2), audioCtx.currentTime + dur);
+      g.gain.setValueAtTime(vol || 0.06, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+      o.connect(g);
+      g.connect(audioCtx.destination);
+      o.start();
+      o.stop(audioCtx.currentTime + dur);
+    } catch {}
+  }
 
   var started = false;
   var miloPaused = false;
@@ -406,6 +433,12 @@
       if (!cVictim || !cEater || cVictim._eaten || cEater._eaten) return;
       cVictim._eaten = true;
       pEater.changeCellMass(eater.cellIndex, cVictim.mass);
+      if (pEater.id === humanId) {
+        playTone(440, 820, 0.14, 'triangle', 0.09);
+        showToast('ATE ' + (pVictim.name || 'Cell') + ' (+' + Math.round(cVictim.mass) + ')');
+      } else if (pVictim.id === humanId) {
+        playTone(190, 65, 0.24, 'sawtooth', 0.1);
+      }
       var empty = pVictim.removeCell(gotEaten.cellIndex);
       if (empty) {
         deadPlayerIds[pVictim.id] = pVictim;
@@ -447,6 +480,10 @@
     if (humanPlayer && humanPlayer.cells.length > 0) {
       var curMass = Math.round(humanPlayer.massTotal);
       if (curMass > peakMass) {
+        if (curMass - peakMass >= 1.5 && Date.now() - lastEatPop > 110) {
+          lastEatPop = Date.now();
+          playTone(540, 760, 0.045, 'sine', 0.035);
+        }
         peakMass = curMass;
       }
       if (window.MiloBridge) window.MiloBridge.reportScore(peakMass);
@@ -524,6 +561,15 @@
     );
 
     // Cells sorted smallest -> largest so bigger cells cleanly engulf smaller ones
+    var topPlayerId = null;
+    var topPlayerMass = -1;
+    for (var ti = 0; ti < world.players.data.length; ti++) {
+      if (world.players.data[ti].massTotal > topPlayerMass) {
+        topPlayerMass = world.players.data[ti].massTotal;
+        topPlayerId = world.players.data[ti].id;
+      }
+    }
+    var crownTarget = null;
     var cellsToDraw = [];
     for (var pi = 0; pi < world.players.data.length; pi++) {
       var u = world.players.data[pi];
@@ -534,7 +580,7 @@
         if (Math.abs(cell.x - camX) > halfW + cell.radius || Math.abs(cell.y - camY) > halfH + cell.radius) {
           continue;
         }
-        cellsToDraw.push({
+        var scObj = {
           color: fill,
           borderColor: border,
           mass: cell.mass,
@@ -543,7 +589,12 @@
           x: cell.x - camX + w / 2,
           y: cell.y - camY + h / 2,
           shielded: Boolean(u.miloShieldUntil && Date.now() < u.miloShieldUntil),
-        });
+          isLeader: u.id === topPlayerId,
+        };
+        if (scObj.isLeader && (!crownTarget || scObj.mass > crownTarget.mass)) {
+          crownTarget = scObj;
+        }
+        cellsToDraw.push(scObj);
       }
     }
     cellsToDraw.sort(function (a, b) {
@@ -566,6 +617,27 @@
       },
       graph
     );
+
+    if (crownTarget) {
+      graph.save();
+      var cx = crownTarget.x;
+      var cy = crownTarget.y - crownTarget.radius - 10;
+      graph.fillStyle = '#facc15';
+      graph.strokeStyle = '#92400e';
+      graph.lineWidth = 2;
+      graph.beginPath();
+      graph.moveTo(cx - 12, cy + 4);
+      graph.lineTo(cx - 14, cy - 8);
+      graph.lineTo(cx - 6, cy - 2);
+      graph.lineTo(cx, cy - 11);
+      graph.lineTo(cx + 6, cy - 2);
+      graph.lineTo(cx + 14, cy - 8);
+      graph.lineTo(cx + 12, cy + 4);
+      graph.closePath();
+      graph.fill();
+      graph.stroke();
+      graph.restore();
+    }
 
     // Draw shield rings for protected cells
     for (var s = 0; s < cellsToDraw.length; s++) {
@@ -591,13 +663,31 @@
     graph.restore();
 
     // Update HUD & Top 10 Leaderboard every few frames
-    updateHudAndLeaderboard();
+    updateHudAndLeaderboard(topPlayerId);
   }
 
   var hudTick = 0;
-  function updateHudAndLeaderboard() {
+  function updateHudAndLeaderboard(topPlayerId) {
     hudTick += 1;
     if (hudTick % 6 !== 0) return;
+    if (mmCtx && world && hudTick % 12 === 0) {
+      var mw = 104;
+      mmCtx.clearRect(0, 0, mw, mw);
+      for (var v = 0; v < world.viruses.data.length; v++) {
+        var vr = world.viruses.data[v];
+        mmCtx.fillStyle = '#22c55e';
+        mmCtx.fillRect((vr.x / config.gameWidth) * mw - 1, (vr.y / config.gameHeight) * mw - 1, 2, 2);
+      }
+      for (var mp = 0; mp < world.players.data.length; mp++) {
+        var plm = world.players.data[mp];
+        var isMeMm = plm.id === humanId;
+        var isKing = plm.id === topPlayerId;
+        mmCtx.fillStyle = isMeMm ? '#38bdf8' : isKing ? '#facc15' : 'rgba(203, 213, 225, 0.7)';
+        mmCtx.beginPath();
+        mmCtx.arc((plm.x / config.gameWidth) * mw, (plm.y / config.gameHeight) * mw, isMeMm ? 3.5 : isKing ? 3 : 2, 0, Math.PI * 2);
+        mmCtx.fill();
+      }
+    }
     if (humanPlayer) {
       var mass = Math.round(humanPlayer.massTotal);
       if (hudMassEl) hudMassEl.textContent = String(mass);
@@ -664,18 +754,23 @@
 
   function triggerSplit() {
     if (!humanPlayer || miloPaused || gameOver) return;
+    var beforeLen = humanPlayer.cells.length;
     humanPlayer.userSplit(config.limitSplit, config.defaultPlayerMass);
+    if (humanPlayer.cells.length > beforeLen) playTone(320, 640, 0.1, 'triangle', 0.07);
   }
 
   function triggerEject() {
     if (!humanPlayer || miloPaused || gameOver) return;
+    var fired = false;
     var minCellMass = config.defaultPlayerMass + config.fireFood;
     for (var i = 0; i < humanPlayer.cells.length; i++) {
       if (humanPlayer.cells[i].mass >= minCellMass) {
         humanPlayer.changeCellMass(i, -config.fireFood);
         world.massFood.addNew(humanPlayer, i, config.fireFood);
+        fired = true;
       }
     }
+    if (fired) playTone(260, 420, 0.06, 'sine', 0.05);
   }
 
   window.addEventListener('keydown', function (e) {
@@ -709,6 +804,12 @@
   if (themeBtn) {
     themeBtn.addEventListener('click', function () {
       isDarkTheme = !isDarkTheme;
+    });
+  }
+  if (sfxBtn) {
+    sfxBtn.addEventListener('click', function () {
+      sfxEnabled = !sfxEnabled;
+      sfxBtn.textContent = sfxEnabled ? 'SFX: ON' : 'SFX: OFF';
     });
   }
 

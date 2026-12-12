@@ -106,6 +106,11 @@ const GAME_ID_ENUM = z.enum([
   'tower_bloxx',
   'math_2048',
   'agar_io',
+  'dino_run',
+  'pacman',
+  'tetris',
+  'astray_3d',
+  'slither_io',
 ]);
 
 const ArcadeScoreSchema = z.object({

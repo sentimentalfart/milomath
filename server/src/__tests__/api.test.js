@@ -216,6 +216,19 @@ describe('MiloMath Hardened Backend API', () => {
     expect(agarScoreRes.status).toBe(200);
     expect(agarScoreRes.body.bestScore).toBe(920);
 
+    const dinoScoreRes = await request(app)
+      .post('/api/arcade/score')
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({
+        gameId: 'dino_run',
+        score: 1450,
+        revivesCompleted: 1,
+        earnedXp: 25,
+        earnedGems: 10,
+      });
+    expect(dinoScoreRes.status).toBe(200);
+    expect(dinoScoreRes.body.bestScore).toBe(1450);
+
     const buyFish = await request(app)
       .post('/api/shop/purchase')
       .set('Authorization', `Bearer ${alphaToken}`)

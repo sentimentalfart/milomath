@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
+  <title>Slither Math Arena</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #070b14;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, sans-serif;
+      user-select: none;
+      touch-action: none;
+    }
+    #cvs {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: crosshair;
+    }
+    .lb {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      width: 175px;
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 14px;
+      padding: 10px 12px;
+      backdrop-filter: blur(6px);
+      pointer-events: none;
+    }
+    .lb h3 {
+      margin: 0 0 6px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #34d399;
+    }
+    .lb-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      padding: 2px 5px;
+      border-radius: 6px;
+    }
+    .lb-row.me {
+      background: rgba(52, 211, 153, 0.25);
+      color: #6ee7b7;
+      font-weight: 800;
+    }
+    .hud-bottom {
+      position: fixed;
+      bottom: 12px;
+      left: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .pill {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 10px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .pill strong { color: #34d399; }
+    .boost-btn {
+      position: fixed;
+      bottom: 14px;
+      right: 14px;
+      z-index: 4;
+      border: 1px solid rgba(250, 204, 21, 0.6);
+      background: rgba(234, 179, 8, 0.88);
+      color: #020617;
+      border-radius: 14px;
+      padding: 12px 18px;
+      font-size: 13px;
+      font-weight: 900;
+      cursor: pointer;
+      touch-action: none;
+    }
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.74);
+      backdrop-filter: blur(5px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+    }
+    .overlay.hidden { display: none; }
+    .card {
+      width: min(350px, 90vw);
+      background: #0f172a;
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      border-radius: 22px;
+      padding: 22px;
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+    .card h1 { margin: 0 0 6px; font-size: 24px; font-weight: 900; color: #34d399; }
+    .card p { margin: 0 0 14px; font-size: 12px; color: #94a3b8; line-height: 1.5; }
+    .nick {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid #334155;
+      background: #020617;
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 14px;
+      outline: none;
+    }
+    .primary {
+      width: 100%;
+      border: 0;
+      border-bottom: 4px solid #059669;
+      background: #10b981;
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 900;
+      padding: 12px 16px;
+      border-radius: 14px;
+      cursor: pointer;
+    }
+    #toast {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid rgba(52, 211, 153, 0.55);
+      color: #f8fafc;
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      opacity: 0;
+      transition: opacity 0.2s;
+      pointer-events: none;
+      z-index: 8;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <canvas id="cvs"></canvas>
+  <div id="toast"></div>
+
+  <div class="lb">
+    <h3>Snake Top 8</h3>
+    <div id="lbList"></div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="pill">Length: <strong id="hudLen">25</strong></div>
+    <div class="pill">Peak: <strong id="hudPeak">25</strong></div>
+    <div class="pill">Shield: <strong id="hudShield">3s</strong></div>
+  </div>
+
+  <button type="button" id="boostBtn" class="boost-btn">⚡ BOOST (Hold Space/Click)</button>
+
+  <div id="startOverlay" class="overlay">
+    <div class="card">
+      <h1>Slither Math Arena</h1>
+      <p>
+        Steer with your mouse or finger, eat glowing orbs, cut off rival snakes so they burst into
+        loot, hold <strong>Space / Click</strong> to Turbo Boost, and solve math to grow or reboot!
+      </p>
+      <input id="nickInput" class="nick" type="text" maxlength="14" value="MiloViper" placeholder="Snake Name" />
+      <button type="button" id="playBtn" class="primary">Slither In</button>
+    </div>
+  </div>
+
+  <div id="deathOverlay" class="overlay hidden">
+    <div class="card">
+      <h1>Crashed!</h1>
+      <p id="finalStats">Peak Length: 25</p>
+      <button type="button" id="retryBtn" class="primary">Play Again</button>
+    </div>
+  </div>
+
+  <script src="../milo-bridge.js"></script>
+  <script src="js/point.js"></script>
+  <script src="js/util.js"></script>
+  <script src="js/script.js"></script>
+</body>
+</html>

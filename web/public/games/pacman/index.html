@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
+  <title>Pac-Man Math Maze</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #020617;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+      touch-action: none;
+    }
+    .cabinet {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 8px;
+      background: #000000;
+      border: 2px solid rgba(56, 189, 248, 0.35);
+      border-radius: 18px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8);
+    }
+    #canvas {
+      display: block;
+      width: min(94vw, calc((100vh - 95px) * 1.5));
+      height: calc(min(94vw, calc((100vh - 95px) * 1.5)) / 1.5);
+      background: #000000;
+      border-radius: 10px;
+    }
+    .controls-row {
+      margin-top: 8px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .p-btn {
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: #0f172a;
+      color: #f8fafc;
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .p-btn.start {
+      background: #eab308;
+      color: #020617;
+      border-color: #facc15;
+    }
+  </style>
+</head>
+<body>
+  <div class="cabinet">
+    <canvas id="canvas" width="960" height="640">Canvas not supported</canvas>
+  </div>
+  <div class="controls-row">
+    <button type="button" class="p-btn start" data-key="13">Start / Pause (Space)</button>
+    <button type="button" class="p-btn" data-key="37">◀</button>
+    <button type="button" class="p-btn" data-key="38">▲</button>
+    <button type="button" class="p-btn" data-key="40">▼</button>
+    <button type="button" class="p-btn" data-key="39">▶</button>
+  </div>
+
+  <script src="../milo-bridge.js"></script>
+  <script src="./static/script/game.js"></script>
+  <script src="./static/script/index.js"></script>
+  <script>
+    (function () {
+      function sendKey(code) {
+        try {
+          var ev = new KeyboardEvent('keydown', { keyCode: code, which: code, bubbles: true });
+          Object.defineProperty(ev, 'keyCode', { get: function () { return code; } });
+          window.dispatchEvent(ev);
+        } catch {}
+      }
+      var btns = document.querySelectorAll('.p-btn');
+      for (var i = 0; i < btns.length; i++) {
+        btns[i].addEventListener('pointerdown', function (e) {
+          e.preventDefault();
+          sendKey(Number(this.getAttribute('data-key')) || 32);
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

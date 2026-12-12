@@ -76,6 +76,7 @@ export function OpenSourceGameHost({
   const [revivesCount, setRevivesCount] = useState(0);
   const [challenge, setChallenge] = useState<PendingChallenge | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [wideMode, setWideMode] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [lastRewardBanner, setLastRewardBanner] = useState<{
     score: number;
@@ -317,6 +318,13 @@ export function OpenSourceGameHost({
           </button>
           <button
             type="button"
+            onClick={() => setWideMode((w) => !w)}
+            className="hidden items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-800 lg:inline-flex"
+          >
+            {wideMode ? 'Show Ranks' : 'Wide View'}
+          </button>
+          <button
+            type="button"
             onClick={() => void handleToggleFullscreen()}
             className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-slate-800"
           >
@@ -383,7 +391,10 @@ export function OpenSourceGameHost({
       )}
 
       {/* Main Game Stage + Leaderboard */}
-      <div ref={stageRef} className="grid gap-4 lg:grid-cols-[1fr_270px]">
+      <div
+        ref={stageRef}
+        className={`grid gap-4 ${wideMode ? 'grid-cols-1' : 'lg:grid-cols-[1fr_270px]'}`}
+      >
         <div className="relative overflow-hidden rounded-3xl border border-slate-700/80 bg-black shadow-2xl">
           <iframe
             key={iframeKey}
@@ -392,50 +403,52 @@ export function OpenSourceGameHost({
             src={iframeSrc}
             onLoad={focusIframe}
             className={`block w-full border-0 bg-black ${
-              isFullscreen ? 'h-screen' : 'h-[66vh] min-h-[460px] max-h-[760px]'
+              isFullscreen ? 'h-screen' : 'h-[70vh] min-h-[480px] max-h-[780px]'
             }`}
             allow="fullscreen"
           />
         </div>
 
-        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl p-4">
-          <div className="space-y-3">
-            <div className="flex items-center gap-2 text-xs font-extrabold tracking-wider text-amber-400 uppercase">
-              <Crown className="h-4 w-4" />
-              {gameId.replace(/_/g, ' ')} Top Scores
-            </div>
-            {leaderboard.length === 0 ? (
-              <p className="text-xs text-[var(--milo-text-secondary)]">
-                No scores synced yet—set the first record right now!
-              </p>
-            ) : (
-              <div className="space-y-1.5">
-                {leaderboard.slice(0, 8).map((entry, idx) => (
-                  <div
-                    key={`${entry.userId}-${idx}`}
-                    className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/60 px-2.5 py-2 text-xs"
-                  >
-                    <div className="min-w-0 truncate">
-                      <span className="mr-1.5 font-extrabold text-amber-400">#{idx + 1}</span>
-                      <span className="font-bold text-slate-100">{entry.displayName}</span>
-                    </div>
-                    <span className="ml-2 shrink-0 font-mono font-extrabold text-cyan-300">
-                      {entry.bestScore.toLocaleString()}
-                    </span>
-                  </div>
-                ))}
+        {!wideMode && (
+          <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl p-4">
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 text-xs font-extrabold tracking-wider text-amber-400 uppercase">
+                <Crown className="h-4 w-4" />
+                {gameId.replace(/_/g, ' ')} Top Scores
               </div>
-            )}
-          </div>
+              {leaderboard.length === 0 ? (
+                <p className="text-xs text-[var(--milo-text-secondary)]">
+                  No scores synced yet—set the first record right now!
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {leaderboard.slice(0, 8).map((entry, idx) => (
+                    <div
+                      key={`${entry.userId}-${idx}`}
+                      className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/60 px-2.5 py-2 text-xs"
+                    >
+                      <div className="min-w-0 truncate">
+                        <span className="mr-1.5 font-extrabold text-amber-400">#{idx + 1}</span>
+                        <span className="font-bold text-slate-100">{entry.displayName}</span>
+                      </div>
+                      <span className="ml-2 shrink-0 font-mono font-extrabold text-cyan-300">
+                        {entry.bestScore.toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
 
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-3 text-[11px] leading-relaxed text-[var(--milo-text-secondary)]">
-            <div className="font-extrabold text-slate-200">How Math Mod Works</div>
-            <p className="mt-1">
-              Trigger Math Power-Ups anytime above for instant advantages, and solve the 3-question
-              revive when you wipe out to keep your run &amp; score alive!
-            </p>
+            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-3 text-[11px] leading-relaxed text-[var(--milo-text-secondary)]">
+              <div className="font-extrabold text-slate-200">How Math Mod Works</div>
+              <p className="mt-1">
+                Trigger Math Power-Ups anytime above for instant advantages, and solve the
+                3-question revive when you wipe out to keep your run &amp; score alive!
+              </p>
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

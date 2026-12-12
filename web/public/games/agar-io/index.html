@@ -88,6 +88,18 @@
         font-size: 12px;
         font-weight: 700;
       }
+      #minimapCvs {
+        position: fixed;
+        right: 14px;
+        bottom: 66px;
+        width: 104px;
+        height: 104px;
+        border-radius: 12px;
+        background: rgba(15, 23, 42, 0.72);
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        pointer-events: none;
+        z-index: 3;
+      }
       .touch-actions {
         position: fixed;
         bottom: 14px;
@@ -219,7 +231,10 @@
       <div class="pill">Peak: <strong id="hudBest">18</strong></div>
       <div class="pill">Shield: <strong id="hudShield">3s</strong></div>
       <button type="button" id="themeBtn" class="theme-toggle">Grid Theme (T)</button>
+      <button type="button" id="sfxBtn" class="theme-toggle">SFX: ON</button>
     </div>
+
+    <canvas id="minimapCvs" width="104" height="104"></canvas>
 
     <div class="touch-actions">
       <button type="button" id="splitBtn" class="act-btn split">SPLIT (Space)</button>

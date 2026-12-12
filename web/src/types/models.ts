@@ -309,7 +309,12 @@ export type ArcadeGameId =
   | 'outrun_highway'
   | 'tower_bloxx'
   | 'math_2048'
-  | 'agar_io';
+  | 'agar_io'
+  | 'dino_run'
+  | 'pacman'
+  | 'tetris'
+  | 'astray_3d'
+  | 'slither_io';
 
 export interface ChatMessageItem {
   id: string | number;
