@@ -17,6 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import { createAdminInvite, fetchAdminInvites, revokeAdminInvite } from '../engine/apiClient';
+import { ageDifficultyLabel } from '../engine/storage';
 import type {
   AdminInvitesOverview,
   CourseSpec,
@@ -64,7 +65,13 @@ export function SettingsPage({
   isAdmin: boolean;
   authToken: string | null;
   onSignOut: () => void;
-  onUpdateProfile: (displayName: string, gradeLevelLabel: string, dailyGoalMinutes: number) => void;
+  onUpdateProfile: (
+    displayName: string,
+    gradeLevelLabel: string,
+    dailyGoalMinutes: number,
+    gamerUsername?: string,
+    learnerAge?: number | null
+  ) => void;
   onOpenCourseSchoolPicker: () => void;
   onToggleAutoBreak: (enabled: boolean) => void;
   onSetThemePref: (pref: boolean | null) => void;
@@ -77,6 +84,12 @@ export function SettingsPage({
   const [nameInput, setNameInput] = useState(progress.displayName || 'Milo Scholar');
   const [gradeInput, setGradeInput] = useState(progress.gradeLevelLabel || '7th Grade');
   const [goalInput, setGoalInput] = useState(progress.dailyGoalMinutes || 10);
+  const [gamerInput, setGamerInput] = useState(progress.gamerUsername || '');
+  const [ageInput, setAgeInput] = useState<string>(
+    progress.learnerAge !== null && progress.learnerAge !== undefined
+      ? String(progress.learnerAge)
+      : ''
+  );
   const [savedFlag, setSavedFlag] = useState(false);
   const [installTip, setInstallTip] = useState<string | null>(null);
 
@@ -262,13 +275,52 @@ export function SettingsPage({
               ))}
             </select>
           </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold text-[var(--milo-text-muted)]">
+              Arcade Gamer Username
+            </label>
+            <input
+              type="text"
+              maxLength={16}
+              value={gamerInput}
+              onChange={(e) => setGamerInput(e.target.value)}
+              placeholder="e.g. TurboFox99"
+              className="w-full rounded-xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-2 text-xs font-bold"
+            />
+          </div>
+
+          <div className="space-y-1 sm:col-span-2">
+            <label className="text-[11px] font-bold text-[var(--milo-text-muted)]">
+              Age (Sets Game Math Difficulty)
+            </label>
+            <select
+              value={ageInput}
+              onChange={(e) => setAgeInput(e.target.value)}
+              className="w-full rounded-xl border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-2 text-xs font-bold"
+            >
+              <option value="">Use My Selected Course ({course?.shortTitle || 'Course'})</option>
+              {[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].map((a) => (
+                <option key={a} value={String(a)}>
+                  {ageDifficultyLabel(a)}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => {
-              onUpdateProfile(nameInput.trim() || 'Milo Scholar', gradeInput, goalInput);
+              const parsedAge = ageInput ? Number(ageInput) : null;
+              onUpdateProfile(
+                nameInput.trim() || 'Milo Scholar',
+                gradeInput,
+                goalInput,
+                gamerInput,
+                parsedAge
+              );
               setSavedFlag(true);
               setTimeout(() => setSavedFlag(false), 2000);
             }}

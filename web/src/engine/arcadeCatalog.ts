@@ -5,6 +5,7 @@ export type ArcadeCategory =
   | 'trending'
   | 'new_releases'
   | 'online_bots'
+  | 'wayground'
   | 'featured'
   | 'io_action'
   | 'arcade_classics'
@@ -22,7 +23,7 @@ export interface ArcadeCatalogEntry {
   emoji: string;
   category: Exclude<
     ArcadeCategory,
-    'all' | 'trending' | 'new_releases' | 'online_bots' | 'featured' | 'multiplayer'
+    'all' | 'trending' | 'new_releases' | 'online_bots' | 'wayground' | 'featured' | 'multiplayer'
   >;
   featured?: boolean;
   hasBots?: boolean;
@@ -1243,6 +1244,12 @@ const NEW_RELEASE_IDS = new Set([
 export const DEFAULT_TRENDING_ORDER = [
   'agar_io',
   'slither_io',
+  'math_othello',
+  'wg_wayarena',
+  'wg_codebusters',
+  'wg_tugofwar',
+  'wg_boardbattle',
+  'wg_masterypeak',
   'deep_reef',
   'math_chess',
   'tetris',
@@ -1286,7 +1293,7 @@ export const ARCADE_CATALOG: ArcadeCatalogEntry[] = RAW_CATALOG.map((entry) => {
   };
 });
 
-export const SPECIAL_MULTIPLAYER_GAMES_COUNT = 2; // Deep Reef Trivia + Online Math Chess
+export const SPECIAL_MULTIPLAYER_GAMES_COUNT = 8; // Deep Reef + Math Chess + Math Othello + 5 Wayground 24/7 games
 export const TOTAL_ARCADE_GAMES = ARCADE_CATALOG.length + SPECIAL_MULTIPLAYER_GAMES_COUNT;
 
 export function getCatalogEntry(id: string): ArcadeCatalogEntry | undefined {
@@ -1337,6 +1344,72 @@ export function recommendGamesFromQuiz(answers: GameQuizAnswers): QuizRecommenda
       isLive: true,
       isNew: false,
       keywords: ['chess', 'strategy', 'board', 'multiplayer', 'bots', 'brain'],
+    },
+    {
+      id: 'math_othello',
+      title: 'Math Othello Arena',
+      emoji: '⚫',
+      category: 'board_card' as const,
+      tag: 'ONLINE + BOT · OTHELLO',
+      hasBots: true,
+      isLive: true,
+      isNew: true,
+      keywords: ['othello', 'reversi', 'strategy', 'board', 'multiplayer', 'bots'],
+    },
+    {
+      id: 'wg_wayarena',
+      title: 'WayArena 24/7',
+      emoji: '⚔️',
+      category: 'multiplayer' as const,
+      tag: 'WAYGROUND 24/7 · SPELLS',
+      hasBots: true,
+      isLive: true,
+      isNew: true,
+      keywords: ['wayground', 'arena', 'spells', 'battle', 'royale', '24/7'],
+    },
+    {
+      id: 'wg_codebusters',
+      title: 'Code Busters 24/7',
+      emoji: '🔐',
+      category: 'multiplayer' as const,
+      tag: 'WAYGROUND 24/7 · VAULTS',
+      hasBots: true,
+      isLive: true,
+      isNew: true,
+      keywords: ['wayground', 'vault', 'heist', 'code', '24/7'],
+    },
+    {
+      id: 'wg_tugofwar',
+      title: 'Tug of War 24/7',
+      emoji: '🪢',
+      category: 'io_action' as const,
+      tag: 'WAYGROUND 24/7 · DUEL',
+      hasBots: true,
+      isLive: true,
+      isNew: true,
+      keywords: ['wayground', 'tug', 'duel', 'fast', '24/7'],
+    },
+    {
+      id: 'wg_boardbattle',
+      title: 'Board Battle 24/7',
+      emoji: '🎲',
+      category: 'puzzles_math' as const,
+      tag: 'WAYGROUND 24/7 · TILES',
+      hasBots: true,
+      isLive: true,
+      isNew: true,
+      keywords: ['wayground', 'board', 'tiles', 'mystery', '24/7'],
+    },
+    {
+      id: 'wg_masterypeak',
+      title: 'Mastery Peak 24/7',
+      emoji: '🏔️',
+      category: 'sports_racing' as const,
+      tag: 'WAYGROUND 24/7 · CLIMB',
+      hasBots: true,
+      isLive: true,
+      isNew: true,
+      keywords: ['wayground', 'climb', 'boss', 'mountain', '24/7'],
     },
   ];
 

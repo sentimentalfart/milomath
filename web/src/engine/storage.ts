@@ -1,7 +1,51 @@
-import type { UserProgressSnapshot } from '../types/models';
+import type { UserProgressSnapshot, WaygroundGameProgress } from '../types/models';
 
 const LOCAL_CACHE_KEY = 'milomath_vault_v1';
 const AUTH_TOKEN_KEY = 'milomath_auth_token_v1';
+
+export function courseIdForAge(age: number): string {
+  const clean = Math.max(5, Math.min(99, Math.round(Number(age) || 13)));
+  if (clean <= 6) return 'kindergarten';
+  if (clean <= 8) return 'grade_1_2';
+  if (clean <= 10) return 'grade_3_4';
+  if (clean === 11) return 'grade_5';
+  if (clean === 12) return 'grade_6';
+  if (clean === 13) return 'grade_7';
+  if (clean === 14) return 'grade_8';
+  if (clean === 15) return 'enhanced_algebra';
+  if (clean === 16) return 'wheeler_geometry';
+  if (clean === 17) return 'wheeler_adv_algebra';
+  if (clean === 18) return 'wheeler_precalc';
+  if (clean === 19) return 'wheeler_ap_calc';
+  if (clean === 20) return 'college_linear_alg';
+  if (clean === 21) return 'college_multivar_calc';
+  return 'mathematician_analysis';
+}
+
+export function ageDifficultyLabel(
+  age: number | null | undefined,
+  fallbackCourseTitle?: string
+): string {
+  if (!Number.isFinite(Number(age)) || age === null || age === undefined) {
+    return fallbackCourseTitle || 'Course Difficulty';
+  }
+  const clean = Math.max(5, Math.min(99, Math.round(Number(age))));
+  if (clean <= 6) return `Age ${clean} (Kindergarten)`;
+  if (clean <= 8) return `Age ${clean} (Grades 1–2)`;
+  if (clean <= 10) return `Age ${clean} (Grades 3–4)`;
+  if (clean === 11) return `Age ${clean} (5th Grade)`;
+  if (clean === 12) return `Age ${clean} (6th Grade)`;
+  if (clean === 13) return `Age ${clean} (7th Grade)`;
+  if (clean === 14) return `Age ${clean} (8th Pre-Algebra)`;
+  if (clean === 15) return `Age ${clean} (Algebra I)`;
+  if (clean === 16) return `Age ${clean} (Geometry)`;
+  if (clean === 17) return `Age ${clean} (Algebra II)`;
+  if (clean === 18) return `Age ${clean} (AP Precalc)`;
+  if (clean === 19) return `Age ${clean} (AP Calculus)`;
+  if (clean === 20) return `Age ${clean} (Linear Algebra)`;
+  if (clean === 21) return `Age ${clean} (Multivar Calc)`;
+  return `Age ${clean}+ (Pure Analysis)`;
+}
 
 export function getLocalEpochDay(date: Date = new Date()): number {
   return Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000);
@@ -48,6 +92,9 @@ export function createDefaultProgressSnapshot(now: Date = new Date()): UserProgr
     dailyGoalMinutes: 10,
     hasCompletedOnboarding: false,
     accountUsername: null,
+    gamerUsername: null,
+    learnerAge: null,
+    waygroundStats: {},
     ownedItems: ['midnight_cobalt', 'milo_classic', 'fish_clown'],
     equippedThemeId: 'midnight_cobalt',
     equippedCharacterId: 'milo_classic',
@@ -152,6 +199,34 @@ export function sanitizeSnapshot(
         : def.dailyGoalMinutes,
     hasCompletedOnboarding: Boolean(raw.hasCompletedOnboarding),
     accountUsername: typeof raw.accountUsername === 'string' ? raw.accountUsername : null,
+    gamerUsername:
+      typeof raw.gamerUsername === 'string' && raw.gamerUsername.trim()
+        ? raw.gamerUsername.trim().slice(0, 16)
+        : null,
+    learnerAge:
+      Number.isFinite(Number(raw.learnerAge)) &&
+      Number(raw.learnerAge) >= 5 &&
+      Number(raw.learnerAge) <= 99
+        ? Math.round(Number(raw.learnerAge))
+        : null,
+    waygroundStats: (() => {
+      const src =
+        raw.waygroundStats && typeof raw.waygroundStats === 'object' ? raw.waygroundStats : {};
+      const out: Record<string, WaygroundGameProgress> = {};
+      for (const [gid, st] of Object.entries(src).slice(0, 10)) {
+        if (!st || typeof st !== 'object') continue;
+        out[gid] = {
+          level: Math.max(1, Math.round(Number(st.level) || 1)),
+          wins: Math.max(0, Math.round(Number(st.wins) || 0)),
+          bestScore: Math.max(0, Math.round(Number(st.bestScore) || 0)),
+          totalSolved: Math.max(0, Math.round(Number(st.totalSolved) || 0)),
+          bestStreak: Math.max(0, Math.round(Number(st.bestStreak) || 0)),
+          tierLabel: typeof st.tierLabel === 'string' ? st.tierLabel.slice(0, 24) : 'Rookie',
+          updatedAt: Number(st.updatedAt) || 0,
+        };
+      }
+      return out;
+    })(),
     ownedItems: Array.isArray(raw.ownedItems)
       ? Array.from(
           new Set(['midnight_cobalt', 'milo_classic', 'fish_clown', ...raw.ownedItems.map(String)])
@@ -265,6 +340,26 @@ export function mergeProgressSnapshots(
         : Math.max(current.bestMilestonesPercent ?? 0, incoming.bestMilestonesPercent ?? 0),
     hasCompletedPlacement: current.hasCompletedPlacement || incoming.hasCompletedPlacement,
     hasCompletedOnboarding: current.hasCompletedOnboarding || incoming.hasCompletedOnboarding,
+    gamerUsername: incoming.gamerUsername || current.gamerUsername || null,
+    learnerAge: incoming.learnerAge ?? current.learnerAge ?? null,
+    waygroundStats: (() => {
+      const merged: Record<string, WaygroundGameProgress> = { ...(current.waygroundStats || {}) };
+      for (const [k, v] of Object.entries(incoming.waygroundStats || {})) {
+        const prev = merged[k];
+        merged[k] = !prev
+          ? v
+          : {
+              level: Math.max(prev.level, v.level),
+              wins: Math.max(prev.wins, v.wins),
+              bestScore: Math.max(prev.bestScore, v.bestScore),
+              totalSolved: Math.max(prev.totalSolved, v.totalSolved),
+              bestStreak: Math.max(prev.bestStreak, v.bestStreak),
+              tierLabel: v.bestScore >= prev.bestScore ? v.tierLabel : prev.tierLabel,
+              updatedAt: Math.max(prev.updatedAt, v.updatedAt),
+            };
+      }
+      return merged;
+    })(),
     savedDrawings: current.savedDrawings.length ? current.savedDrawings : incoming.savedDrawings,
     saveRevision: Math.max(current.saveRevision, incoming.saveRevision),
   });

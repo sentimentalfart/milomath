@@ -9,6 +9,7 @@ import {
   Search,
   Sparkles,
   Trophy,
+  UserCircle2,
   Waves,
   Wifi,
   WifiOff,
@@ -26,17 +27,25 @@ import {
 } from '../engine/arcadeCatalog';
 import { fetchArcadeOverview, fetchGameLeaderboard, submitArcadeScore } from '../engine/apiClient';
 import type { MiloRealtimeClient, WsConnectionStatus } from '../engine/realtimeClient';
+import { ageDifficultyLabel } from '../engine/storage';
 import type {
   ArcadeGameId,
   ArcadeOverview,
   GameLeaderboardEntry,
   MathQuestion,
   UserProgressSnapshot,
+  WaygroundGameProgress,
 } from '../types/models';
 import { GameFinderQuizModal } from '../components/GameFinderQuizModal';
 import { DeepReefGame } from '../components/games/DeepReefGame';
 import { MathChess } from '../components/games/MathChess';
+import { MathOthello } from '../components/games/MathOthello';
 import { OpenSourceGameHost } from '../components/games/OpenSourceGameHost';
+import {
+  WAYGROUND_MODES,
+  WaygroundPlayground,
+  type WaygroundModeId,
+} from '../components/games/WaygroundPlayground';
 
 type ActiveGameMode = string;
 
@@ -80,10 +89,13 @@ export function ArcadePage({
   progress,
   currentUserId,
   questionPool,
+  difficultyLabel = 'Course Difficulty',
   authToken,
   realtime,
   wsStatus,
   initialMode = 'hub',
+  onUpdateArcadeProfile,
+  onSaveWaygroundStat,
   onSpendGems,
   onPurchaseSkin,
   onEquipSkin,
@@ -93,21 +105,36 @@ export function ArcadePage({
   progress: UserProgressSnapshot;
   currentUserId: number;
   questionPool: MathQuestion[];
+  difficultyLabel?: string;
   authToken: string | null;
   realtime: MiloRealtimeClient;
   wsStatus: WsConnectionStatus;
   initialMode?: ActiveGameMode;
+  onUpdateArcadeProfile?: (gamerUsername: string, learnerAge: number | null) => void;
+  onSaveWaygroundStat?: (gameId: WaygroundModeId, nextStat: WaygroundGameProgress) => void;
   onSpendGems: (amount: number, reason: string) => Promise<void>;
   onPurchaseSkin: (itemId: string) => Promise<void>;
   onEquipSkin: (itemId: string) => Promise<void>;
   onLocalReward: (xp: number, gems: number) => void;
   onSyncServerProgress: (next: UserProgressSnapshot) => void;
 }) {
+  const effectiveGamerTag =
+    (progress.gamerUsername && progress.gamerUsername.trim()) ||
+    progress.displayName ||
+    'MiloGamer';
+
   const [activeMode, setActiveMode] = useState<ActiveGameMode>(initialMode);
   const [category, setCategory] = useState<ArcadeCategory>('all');
   const [sortMode, setSortMode] = useState<ArcadeSortMode>('trending');
   const [searchQuery, setSearchQuery] = useState('');
   const [showQuizModal, setShowQuizModal] = useState(false);
+  const [showGamerPrompt, setShowGamerPrompt] = useState<boolean>(() => !progress.gamerUsername);
+  const [gamerInput, setGamerInput] = useState<string>(effectiveGamerTag);
+  const [ageInput, setAgeInput] = useState<string>(
+    progress.learnerAge !== null && progress.learnerAge !== undefined
+      ? String(progress.learnerAge)
+      : ''
+  );
   const [overview, setOverview] = useState<ArcadeOverview | null>(null);
   const [leaderboards, setLeaderboards] = useState<Record<string, GameLeaderboardEntry[]>>({});
 
@@ -117,8 +144,15 @@ export function ArcadePage({
       .then((ov) => setOverview(ov))
       .catch(() => {});
 
-    // Fetch only top 6 featured leaderboards on hub mount to avoid rate-limit bursts
-    const ids = getFeaturedLeaderboardIds();
+    const ids = [
+      ...getFeaturedLeaderboardIds(),
+      'math_othello',
+      'wg_wayarena',
+      'wg_codebusters',
+      'wg_tugofwar',
+      'wg_boardbattle',
+      'wg_masterypeak',
+    ];
     for (const id of ids) {
       fetchGameLeaderboard(authToken, id)
         .then((rows) => {
@@ -189,6 +223,25 @@ export function ArcadePage({
       pushUnique(id);
     }
     return orderedIds.slice(0, 6).map((id) => {
+      const wg = WAYGROUND_MODES.find((w) => w.id === id);
+      if (wg) {
+        return {
+          id,
+          title: wg.title,
+          emoji: wg.emoji,
+          badge: '24/7 WAYGROUND',
+          live: liveCounts[id] ?? 0,
+        };
+      }
+      if (id === 'math_othello') {
+        return {
+          id,
+          title: 'Math Othello',
+          emoji: '⚫',
+          badge: 'NEW · ONLINE+BOT',
+          live: overview?.othelloRooms?.length ?? 0,
+        };
+      }
       if (id === 'deep_reef') {
         return {
           id,
@@ -222,16 +275,17 @@ export function ArcadePage({
     const counts: Record<ArcadeCategory, number> = {
       all: TOTAL_ARCADE_GAMES,
       trending: DEFAULT_TRENDING_ORDER.length,
-      new_releases: ARCADE_CATALOG.filter((g) => g.isNew).length,
-      online_bots: 2 + ARCADE_CATALOG.filter((g) => g.hasBots).length,
-      featured: 2 + ARCADE_CATALOG.filter((g) => g.featured).length,
+      new_releases: 6 + ARCADE_CATALOG.filter((g) => g.isNew).length,
+      online_bots: 8 + ARCADE_CATALOG.filter((g) => g.hasBots).length,
+      wayground: WAYGROUND_MODES.length,
+      featured: 3 + ARCADE_CATALOG.filter((g) => g.featured).length,
       io_action: 0,
       arcade_classics: 0,
       sports_racing: 0,
       physics_3d: 0,
       puzzles_math: 0,
-      board_card: 0,
-      multiplayer: 2,
+      board_card: 1, // includes Math Othello
+      multiplayer: 8,
     };
     for (const g of ARCADE_CATALOG) {
       counts[g.category] += 1;
@@ -248,6 +302,30 @@ export function ArcadePage({
     },
     [normalizedQuery]
   );
+
+  const visibleWaygroundModes = useMemo(() => {
+    const allowCat =
+      category === 'all' ||
+      category === 'wayground' ||
+      category === 'trending' ||
+      category === 'new_releases' ||
+      category === 'online_bots' ||
+      category === 'multiplayer';
+    if (!allowCat) return [];
+    return WAYGROUND_MODES.filter((w) =>
+      matchesSearch([w.title, w.tagline, w.id, 'wayground playground 24/7 bots online'])
+    );
+  }, [category, matchesSearch]);
+
+  const showOthello =
+    (category === 'all' ||
+      category === 'featured' ||
+      category === 'board_card' ||
+      category === 'multiplayer' ||
+      category === 'trending' ||
+      category === 'new_releases' ||
+      category === 'online_bots') &&
+    matchesSearch(['Math Othello', 'othello reversi board strategy online bots']);
 
   const showDeepReef =
     (category === 'all' ||
@@ -272,7 +350,7 @@ export function ArcadePage({
     ]);
 
   const filteredGames = useMemo(() => {
-    if (category === 'multiplayer') return [];
+    if (category === 'multiplayer' || category === 'wayground') return [];
     const list = ARCADE_CATALOG.filter((game) => {
       if (category === 'featured' && !game.featured) return false;
       if (category === 'new_releases' && !game.isNew) return false;
@@ -327,7 +405,7 @@ export function ArcadePage({
   if (activeMode === 'deep_reef') {
     return (
       <DeepReefGame
-        progress={progress}
+        progress={{ ...progress, displayName: effectiveGamerTag }}
         questionPool={questionPool}
         currentUserId={currentUserId}
         authToken={authToken}
@@ -372,6 +450,53 @@ export function ArcadePage({
     );
   }
 
+  if (activeMode === 'math_othello') {
+    return (
+      <MathOthello
+        questionPool={questionPool}
+        userGems={progress.gems}
+        currentUserId={currentUserId}
+        gamerTag={effectiveGamerTag}
+        difficultyLabel={difficultyLabel}
+        authToken={authToken}
+        realtime={realtime}
+        initialOthelloRooms={overview?.othelloRooms ?? []}
+        onSpendGems={onSpendGems}
+        onCreditRewards={async (res) => {
+          await handleArcadeReward({
+            gameId: 'math_othello',
+            ...res,
+          });
+        }}
+        onExit={() => setActiveMode('hub')}
+      />
+    );
+  }
+
+  if (activeMode.startsWith('wg_')) {
+    return (
+      <WaygroundPlayground
+        initialMode={activeMode as WaygroundModeId}
+        questionPool={questionPool}
+        gamerTag={effectiveGamerTag}
+        difficultyLabel={difficultyLabel}
+        savedStats={progress.waygroundStats}
+        authToken={authToken}
+        realtime={realtime}
+        userGems={progress.gems}
+        onSaveStat={(gid, nextStat) => onSaveWaygroundStat?.(gid, nextStat)}
+        onCreditRewards={async (gid, res) => {
+          await handleArcadeReward({
+            gameId: gid,
+            ...res,
+          });
+        }}
+        onSpendGems={onSpendGems}
+        onExit={() => setActiveMode('hub')}
+      />
+    );
+  }
+
   const activeCatalogGame = activeMode !== 'hub' ? getCatalogEntry(activeMode) : undefined;
   if (activeCatalogGame) {
     return (
@@ -395,10 +520,13 @@ export function ArcadePage({
         wsStatus={wsStatus}
         currentUserId={currentUserId}
         displayName={progress.displayName}
+        gamerTag={effectiveGamerTag}
+        difficultyLabel={difficultyLabel}
         hasBots={activeCatalogGame.hasBots}
         multiplayerMode={activeCatalogGame.multiplayerMode}
         onLeaderboardUpdate={handleLeaderboardUpdate}
         onSpendGems={onSpendGems}
+        onBonusReward={(xp, gems) => onLocalReward(xp, gems)}
         onCreditRewards={(res) => handleArcadeReward({ gameId: activeCatalogGame.id, ...res })}
         onExit={() => setActiveMode('hub')}
       />
@@ -407,6 +535,7 @@ export function ArcadePage({
 
   const filterTabs: [ArcadeCategory, string][] = [
     ['all', `All (${categoryCounts.all})`],
+    ['wayground', `🏟️ Wayground 24/7 (${categoryCounts.wayground})`],
     ['trending', `🔥 Trending (${categoryCounts.trending})`],
     ['new_releases', `✨ New (${categoryCounts.new_releases})`],
     ['online_bots', `🌐 Online + Bots (${categoryCounts.online_bots})`],
@@ -420,7 +549,12 @@ export function ArcadePage({
     ['multiplayer', `Multiplayer (${categoryCounts.multiplayer})`],
   ];
 
-  const visibleTotal = filteredGames.length + (showDeepReef ? 1 : 0) + (showMathChess ? 1 : 0);
+  const visibleTotal =
+    filteredGames.length +
+    visibleWaygroundModes.length +
+    (showOthello ? 1 : 0) +
+    (showDeepReef ? 1 : 0) +
+    (showMathChess ? 1 : 0);
 
   return (
     <div className="space-y-5">
@@ -431,28 +565,112 @@ export function ArcadePage({
         />
       )}
 
+      {/* Arcade Gamer Username & Age Difficulty Prompt */}
+      {showGamerPrompt && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const cleanTag = gamerInput.trim().slice(0, 16) || 'MiloGamer';
+              const parsedAge = ageInput ? Number(ageInput) : null;
+              onUpdateArcadeProfile?.(cleanTag, parsedAge);
+              setShowGamerPrompt(false);
+            }}
+            className="milo-card w-full max-w-md space-y-4 rounded-3xl border-cyan-400/50 bg-[#0b132b] p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <div className="inline-flex items-center gap-2 text-xs font-extrabold tracking-wider text-cyan-400 uppercase">
+                <UserCircle2 className="h-4 w-4" /> Arcade Gamer Setup
+              </div>
+              <button
+                type="button"
+                aria-label="Close prompt"
+                onClick={() => setShowGamerPrompt(false)}
+                className="rounded-full p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <h2 className="text-lg font-extrabold text-white">Pick Your Gamer Username</h2>
+            <p className="text-xs text-slate-300">
+              Every game in MiloMath Arcade uses this Gamer Username on live arenas and
+              leaderboards, and scales math questions to match your set Age!
+            </p>
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-slate-300">Gamer Username</label>
+              <input
+                type="text"
+                maxLength={16}
+                required
+                value={gamerInput}
+                onChange={(e) => setGamerInput(e.target.value)}
+                placeholder="Enter gamer tag (e.g. TurboFox99)"
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-sm font-extrabold text-white focus:border-sky-400 focus:outline-none"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-slate-300">
+                Your Age (Sets Math Difficulty in All Games)
+              </label>
+              <select
+                value={ageInput}
+                onChange={(e) => setAgeInput(e.target.value)}
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-xs font-bold text-white"
+              >
+                <option value="">Match My Active Course</option>
+                {[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].map((a) => (
+                  <option key={a} value={String(a)}>
+                    {ageDifficultyLabel(a)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="submit"
+              className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#0284C7] bg-[#0EA5E9] py-3 text-sm font-extrabold text-white"
+            >
+              Save &amp; Enter Arcade
+            </button>
+          </form>
+        </div>
+      )}
+
       {/* Studio Banner */}
       <div className="milo-card flex flex-wrap items-center justify-between gap-4 rounded-3xl border-[#38BDF8]/40 p-5 sm:p-6">
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-cyan-400 uppercase">
             <Gamepad2 className="h-4 w-4" />
-            MiloMath Arcade Studio • {TOTAL_ARCADE_GAMES} School-Safe Open-Source &amp; Multiplayer
-            Games
+            MiloMath Arcade Studio • {TOTAL_ARCADE_GAMES} School-Safe Open-Source &amp; 24/7 Games
           </div>
           <h1 className="mt-1 text-xl font-extrabold sm:text-2xl">
-            Real GitHub MIT Classics Modded With Math Power-Ups
+            Real GitHub MIT Classics &amp; Wayground 24/7 Playground
           </h1>
           <p className="mt-1 text-xs text-[var(--milo-text-secondary)]">
-            Every bot game supports both Solo vs Bots and Online Multiplayer, works smoothly offline
-            &amp; on school WiFi, and rewards XP &amp; Gems!
+            Every game knows your Gamer Username, adapts math questions to your age difficulty, runs
+            continuous mid-game math checkpoints, and syncs online leaderboards!
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => {
+              setGamerInput(effectiveGamerTag);
+              setAgeInput(
+                progress.learnerAge !== null && progress.learnerAge !== undefined
+                  ? String(progress.learnerAge)
+                  : ''
+              );
+              setShowGamerPrompt(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/50 bg-emerald-500/15 px-3.5 py-1.5 text-xs font-extrabold text-emerald-200 hover:bg-emerald-500/30"
+          >
+            🎮 {effectiveGamerTag} • {difficultyLabel}
+          </button>
+          <button
+            type="button"
             onClick={() => setShowQuizModal(true)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/60 bg-emerald-500/20 px-4 py-1.5 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/35"
+            className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/60 bg-sky-500/20 px-4 py-1.5 text-xs font-extrabold text-sky-200 transition hover:bg-sky-500/35"
           >
             <Sparkles className="h-3.5 w-3.5" /> Find My Game Quiz
           </button>
@@ -490,17 +708,15 @@ export function ArcadePage({
       <div className="milo-card space-y-3 rounded-3xl border-amber-400/35 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="inline-flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-amber-300 uppercase">
-            <Flame className="h-4 w-4" /> Trending Now &amp; Live Arenas
+            <Flame className="h-4 w-4" /> Trending Now &amp; 24/7 Live Arenas
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setCategory('new_releases')}
-              className="text-[11px] font-extrabold text-sky-300 hover:underline"
-            >
-              View {categoryCounts.new_releases} New Games →
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setCategory('wayground')}
+            className="text-[11px] font-extrabold text-sky-300 hover:underline"
+          >
+            Open all 5 Wayground 24/7 Playground Games →
+          </button>
         </div>
         <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           {trendingShowcase.map((item) => (
@@ -533,7 +749,7 @@ export function ArcadePage({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={`Search all ${TOTAL_ARCADE_GAMES} games (e.g. Agar, Slither, Online, Bots, 3D, Sudoku, Pinball)...`}
+              placeholder={`Search all ${TOTAL_ARCADE_GAMES} games (Agar, Othello, Wayground, 3D, Sudoku)...`}
               className="w-full rounded-2xl border border-slate-700/80 bg-slate-900/85 py-2.5 pr-10 pl-10 text-xs font-semibold text-slate-100 placeholder-slate-400 focus:border-sky-400 focus:outline-none"
             />
             {searchQuery && (
@@ -613,6 +829,77 @@ export function ArcadePage({
 
       {/* Game Grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {visibleWaygroundModes.map((wg) => {
+          const stat = progress.waygroundStats?.[wg.id];
+          const topScore = leaderboards[wg.id]?.[0];
+          return (
+            <div
+              key={wg.id}
+              className={`milo-card flex flex-col justify-between gap-4 rounded-3xl bg-gradient-to-br to-transparent p-5 ${wg.accent}`}
+            >
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-1 text-[10px] font-extrabold text-amber-300">
+                    WAYGROUND 24/7 • SAVES PROGRESS
+                  </span>
+                  {topScore && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-extrabold text-amber-300">
+                      <Trophy className="h-3 w-3" /> {topScore.bestScore.toLocaleString()}
+                    </span>
+                  )}
+                </div>
+                <h2 className="flex items-center gap-2 text-lg font-extrabold">
+                  <span aria-hidden="true">{wg.emoji}</span>
+                  <span>{wg.title}</span>
+                </h2>
+                <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
+                  {wg.tagline}
+                  {stat ? ` · Lv.${stat.level} (${stat.tierLabel})` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveMode(wg.id)}
+                className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#B45309] bg-[#F59E0B] px-4 py-2.5 text-xs font-extrabold text-slate-950"
+              >
+                Play {wg.title}
+              </button>
+            </div>
+          );
+        })}
+
+        {showOthello && (
+          <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-emerald-400/55 bg-gradient-to-br from-emerald-950/60 to-transparent p-5">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-extrabold text-emerald-300">
+                  NEW · ONLINE + BOTS · OTHELLO
+                </div>
+                {leaderboards['math_othello']?.[0] && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-extrabold text-amber-300">
+                    <Trophy className="h-3 w-3" />{' '}
+                    {leaderboards['math_othello'][0].bestScore.toLocaleString()}
+                  </span>
+                )}
+              </div>
+              <h2 className="flex items-center gap-2 text-lg font-extrabold">
+                <span>⚫</span> Math Othello Arena
+              </h2>
+              <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
+                Classic 8x8 Othello with Smart AI Bots, Pass &amp; Play, Online Tables, and Math
+                Flip Gates every 3 moves &amp; on corners!
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveMode('math_othello')}
+              className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#059669] bg-[#10B981] px-4 py-2.5 text-xs font-extrabold text-white"
+            >
+              Play Math Othello
+            </button>
+          </div>
+        )}
+
         {showDeepReef && (
           <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-teal-400/50 bg-gradient-to-br from-teal-950/60 to-transparent p-5">
             <div className="space-y-2">

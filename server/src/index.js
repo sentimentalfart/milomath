@@ -291,6 +291,41 @@ function mergeProgressHardened(existingRaw, incomingRaw) {
       typeof incoming.gradeLevelLabel === 'string' && incoming.gradeLevelLabel
         ? incoming.gradeLevelLabel.slice(0, 32)
         : existing.gradeLevelLabel,
+    gamerUsername: (() => {
+      if (incoming.gamerUsername === null) return null;
+      if (typeof incoming.gamerUsername === 'string' && incoming.gamerUsername.trim()) {
+        const cleanTag = incoming.gamerUsername.trim().slice(0, 16);
+        if (moderateChatMessage(cleanTag).ok) return cleanTag;
+      }
+      return existing.gamerUsername || null;
+    })(),
+    learnerAge:
+      incoming.learnerAge === null
+        ? null
+        : Number.isFinite(Number(incoming.learnerAge)) &&
+            Number(incoming.learnerAge) >= 5 &&
+            Number(incoming.learnerAge) <= 99
+          ? Math.round(Number(incoming.learnerAge))
+          : existing.learnerAge ?? null,
+    waygroundStats: (() => {
+      const merged = { ...(existing.waygroundStats && typeof existing.waygroundStats === 'object' ? existing.waygroundStats : {}) };
+      const inc = incoming.waygroundStats && typeof incoming.waygroundStats === 'object' ? incoming.waygroundStats : {};
+      for (const [gid, rawStat] of Object.entries(inc).slice(0, 10)) {
+        if (!/^wg_[a-z0-9_]{2,24}$/.test(gid)) continue;
+        if (!rawStat || typeof rawStat !== 'object' || Array.isArray(rawStat)) continue;
+        const prev = merged[gid] || {};
+        merged[gid] = {
+          level: Math.min(999, Math.max(Number(prev.level) || 1, Math.round(Number(rawStat.level) || 1))),
+          wins: Math.min(100_000, Math.max(Number(prev.wins) || 0, Math.round(Number(rawStat.wins) || 0))),
+          bestScore: Math.min(1_000_000, Math.max(Number(prev.bestScore) || 0, Math.round(Number(rawStat.bestScore) || 0))),
+          totalSolved: Math.min(100_000, Math.max(Number(prev.totalSolved) || 0, Math.round(Number(rawStat.totalSolved) || 0))),
+          bestStreak: Math.min(10_000, Math.max(Number(prev.bestStreak) || 0, Math.round(Number(rawStat.bestStreak) || 0))),
+          tierLabel: typeof rawStat.tierLabel === 'string' ? rawStat.tierLabel.slice(0, 24) : prev.tierLabel || 'Rookie',
+          updatedAt: Number(rawStat.updatedAt) || Date.now(),
+        };
+      }
+      return merged;
+    })(),
     dailyGoalMinutes: Number.isFinite(Number(incoming.dailyGoalMinutes))
       ? Math.min(60, Math.max(5, Math.round(Number(incoming.dailyGoalMinutes))))
       : existing.dailyGoalMinutes,

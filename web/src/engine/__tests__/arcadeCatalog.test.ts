@@ -5,10 +5,11 @@ import {
   getCatalogEntry,
   recommendGamesFromQuiz,
 } from '../arcadeCatalog';
+import { ageDifficultyLabel, courseIdForAge } from '../storage';
 
 describe('arcadeCatalog', () => {
-  it('contains at least 116 total playable games with valid unique slugs and iframe paths', () => {
-    expect(TOTAL_ARCADE_GAMES).toBeGreaterThanOrEqual(116);
+  it('contains at least 122 total playable games with valid unique slugs and iframe paths', () => {
+    expect(TOTAL_ARCADE_GAMES).toBeGreaterThanOrEqual(122);
     expect(ARCADE_CATALOG.length).toBeGreaterThanOrEqual(114);
 
     const seenIds = new Set<string>();
@@ -26,14 +27,22 @@ describe('arcadeCatalog', () => {
       expect(getCatalogEntry(game.id)?.title).toBe(game.title);
     }
 
-    // Verify Agar.io & Slither.io support live_arena, and bot games have online_rival_lobby
     expect(getCatalogEntry('agar_io')?.multiplayerMode).toBe('live_arena');
     expect(getCatalogEntry('slither_io')?.multiplayerMode).toBe('live_arena');
     expect(getCatalogEntry('ljs_pong')?.hasBots).toBe(true);
     expect(getCatalogEntry('ljs_pong')?.multiplayerMode).toBe('online_rival_lobby');
   });
 
-  it('recommends 6 personalized games from Game Finder Quiz answers', () => {
+  it('maps ages accurately across kindergarten to college math courses', () => {
+    expect(courseIdForAge(5)).toBe('kindergarten');
+    expect(courseIdForAge(13)).toBe('grade_7');
+    expect(courseIdForAge(16)).toBe('wheeler_geometry');
+    expect(courseIdForAge(19)).toBe('wheeler_ap_calc');
+    expect(courseIdForAge(23)).toBe('mathematician_analysis');
+    expect(ageDifficultyLabel(13)).toContain('7th Grade');
+  });
+
+  it('recommends 6 personalized games from Game Finder Quiz answers including Wayground & Othello', () => {
     const onlineAction = recommendGamesFromQuiz({
       mood: 'action',
       social: 'online_bots',
@@ -42,15 +51,19 @@ describe('arcadeCatalog', () => {
     });
     expect(onlineAction).toHaveLength(6);
     expect(onlineAction[0].matchPercent).toBeGreaterThanOrEqual(80);
-    expect(onlineAction.some((r) => r.id === 'agar_io' || r.id === 'slither_io')).toBe(true);
+    expect(
+      onlineAction.some(
+        (r) => r.id === 'agar_io' || r.id === 'slither_io' || r.id === 'wg_wayarena'
+      )
+    ).toBe(true);
 
-    const puzzleRelaxed = recommendGamesFromQuiz({
-      mood: 'puzzle',
-      social: 'either',
+    const strategyBoard = recommendGamesFromQuiz({
+      mood: 'strategy_board',
+      social: 'online_bots',
       pace: 'chill_brain',
-      style: 'number_logic',
+      style: 'modern_arena',
     });
-    expect(puzzleRelaxed).toHaveLength(6);
-    expect(new Set(puzzleRelaxed.map((r) => r.id)).size).toBe(6);
+    expect(strategyBoard).toHaveLength(6);
+    expect(strategyBoard.some((r) => r.id === 'math_othello' || r.id === 'math_chess')).toBe(true);
   });
 });

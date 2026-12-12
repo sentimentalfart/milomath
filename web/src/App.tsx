@@ -48,7 +48,9 @@ import {
 } from './engine/curriculumLoader';
 import { calculatePace, normalizeProgressForDay } from './engine/pacing';
 import {
+  ageDifficultyLabel,
   clearStoredAuthToken,
+  courseIdForAge,
   createDefaultProgressSnapshot,
   getLocalEpochDay,
   getStoredAuthToken,
@@ -70,6 +72,7 @@ import type {
   SchoolProfile,
   UnitSpec,
   UserProgressSnapshot,
+  WaygroundGameProgress,
 } from './types/models';
 
 type TabId = 'path' | 'practice' | 'arcade' | 'tests' | 'leagues' | 'shop' | 'settings';
@@ -190,27 +193,13 @@ export function App() {
   const [courses, setCourses] = useState<CourseSpec[]>([]);
   const [schools, setSchools] = useState<SchoolProfile[]>([]);
   const [units, setUnits] = useState<UnitSpec[]>([]);
+  const [ageUnits, setAgeUnits] = useState<UnitSpec[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<TabId>('path');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
-  const [arcadeInitialMode, setArcadeInitialMode] = useState<
-    | 'hub'
-    | 'radius_raid'
-    | 'underrun'
-    | 'outrun_highway'
-    | 'tower_bloxx'
-    | 'math_2048'
-    | 'agar_io'
-    | 'dino_run'
-    | 'pacman'
-    | 'tetris'
-    | 'astray_3d'
-    | 'slither_io'
-    | 'deep_reef'
-    | 'math_chess'
-  >('hub');
+  const [arcadeInitialMode, setArcadeInitialMode] = useState<string>('hub');
   const [activeSession, setActiveSession] = useState<ActivePlayerSession | null>(null);
 
   const [showCourseModal, setShowCourseModal] = useState(false);
@@ -434,6 +423,40 @@ export function App() {
     [courses, progress.activeCourseId]
   );
 
+  // Load age-specific math units whenever learnerAge is set so game math matches the player's age difficulty
+  useEffect(() => {
+    const age = progress.learnerAge;
+    if (age === null || age === undefined || !Number.isFinite(Number(age))) {
+      return;
+    }
+    const targetCourseId = courseIdForAge(Number(age));
+    if (targetCourseId === progress.activeCourseId) {
+      return;
+    }
+    let cancelled = false;
+    fetchCourseUnits(targetCourseId)
+      .then((u) => {
+        if (!cancelled) setAgeUnits(u);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [progress.learnerAge, progress.activeCourseId]);
+
+  const effectiveArcadeUnits = useMemo(() => {
+    const age = progress.learnerAge;
+    if (age !== null && age !== undefined && Number.isFinite(Number(age))) {
+      const targetCourseId = courseIdForAge(Number(age));
+      if (targetCourseId !== progress.activeCourseId && ageUnits && ageUnits.length > 0) {
+        return ageUnits;
+      }
+    }
+    return units;
+  }, [progress.learnerAge, progress.activeCourseId, ageUnits, units]);
+
+  const difficultyLabel = ageDifficultyLabel(progress.learnerAge, activeCourse?.shortTitle);
+
   const selectedSchool = useMemo(
     () => schools.find((s) => s.id === progress.selectedSchoolId) || schools[0],
     [schools, progress.selectedSchoolId]
@@ -445,7 +468,10 @@ export function App() {
   );
 
   const allLessons = useMemo(() => units.flatMap((u) => u.lessons), [units]);
-  const arcadePool = useMemo(() => buildUnlimitedPool(units, null), [units]);
+  const arcadePool = useMemo(
+    () => buildUnlimitedPool(effectiveArcadeUnits, null),
+    [effectiveArcadeUnits]
+  );
 
   const countdownShort = useMemo(() => {
     const rem = Math.max(0, progress.examTargetEpochMillis - nowMillis);
@@ -1019,10 +1045,27 @@ export function App() {
                     progress={progress}
                     currentUserId={currentUserId}
                     questionPool={arcadePool}
+                    difficultyLabel={difficultyLabel}
                     authToken={authToken}
                     realtime={realtime}
                     wsStatus={wsStatus}
                     initialMode={arcadeInitialMode}
+                    onUpdateArcadeProfile={(gamerUsername, learnerAge) =>
+                      mutateProgress((p) => ({
+                        ...p,
+                        gamerUsername: gamerUsername.trim().slice(0, 16) || null,
+                        learnerAge,
+                      }))
+                    }
+                    onSaveWaygroundStat={(gameId, nextStat: WaygroundGameProgress) =>
+                      mutateProgress((p) => ({
+                        ...p,
+                        waygroundStats: {
+                          ...(p.waygroundStats || {}),
+                          [gameId]: nextStat,
+                        },
+                      }))
+                    }
                     onLocalReward={(xp, gems) =>
                       mutateProgress((p) => ({
                         ...p,
@@ -1185,12 +1228,23 @@ export function App() {
                       setDemoLessonState('idle');
                       setShowAuthScreen(true);
                     }}
-                    onUpdateProfile={(displayName, gradeLevelLabel, dailyGoalMinutes) =>
+                    onUpdateProfile={(
+                      displayName,
+                      gradeLevelLabel,
+                      dailyGoalMinutes,
+                      gamerUsername,
+                      learnerAge
+                    ) =>
                       mutateProgress((p) => ({
                         ...p,
                         displayName,
                         gradeLevelLabel,
                         dailyGoalMinutes,
+                        gamerUsername:
+                          gamerUsername !== undefined
+                            ? gamerUsername.trim().slice(0, 16) || null
+                            : p.gamerUsername,
+                        learnerAge: learnerAge !== undefined ? learnerAge : p.learnerAge,
                       }))
                     }
                     onOpenCourseSchoolPicker={() => setShowCourseModal(true)}

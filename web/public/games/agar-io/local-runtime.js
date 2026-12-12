@@ -1096,8 +1096,11 @@
         if (ev.type === 'ws_status') {
           wsConnected = ev.status === 'connected';
           selfOnlineUserId = ev.selfUserId || selfOnlineUserId;
-          if (nickInput && ev.displayName && (!nickInput.value || nickInput.value === 'MiloCell')) {
-            nickInput.value = String(ev.displayName).slice(0, 14);
+          if (ev.displayName) {
+            var nextTag = String(ev.displayName).slice(0, 14);
+            chosenName = nextTag;
+            if (nickInput) nickInput.value = nextTag;
+            if (humanPlayer) humanPlayer.name = nextTag;
           }
           if (netStatusPill) {
             netStatusPill.textContent = wsConnected
@@ -1159,6 +1162,10 @@
       if (!started || miloPaused || miloMathOpen || gameOver || !humanPlayer) return;
       if (action === 'instant_powerup') {
         applyMassSurge(65, 4000);
+        return;
+      }
+      if (action === 'checkpoint_bonus') {
+        applyMassSurge(35, 3000);
         return;
       }
       if (action === 'recombine') {

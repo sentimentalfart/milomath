@@ -708,8 +708,10 @@
         if (ev.type === 'ws_status') {
           wsConnected = ev.status === 'connected';
           selfOnlineUserId = ev.selfUserId || selfOnlineUserId;
-          if (nickInput && ev.displayName && (!nickInput.value || nickInput.value === 'MiloViper')) {
-            nickInput.value = String(ev.displayName).slice(0, 14);
+          if (ev.displayName) {
+            var nextSnakeTag = String(ev.displayName).slice(0, 14);
+            if (nickInput) nickInput.value = nextSnakeTag;
+            if (human) human.name = nextSnakeTag;
           }
           if (netStatusPill) {
             netStatusPill.textContent = wsConnected
@@ -757,6 +759,10 @@
       }
       if (action === 'instant_powerup') {
         grantGrowth(100);
+        return;
+      }
+      if (action === 'checkpoint_bonus') {
+        grantGrowth(50);
         return;
       }
       if (action === 'grow') {

@@ -118,12 +118,28 @@ describe('MiloMath Hardened Backend API', () => {
           currentStreak: 1,
           saveRevision: 2,
           completedLessonStars: { g8_u1_l1: 3 },
+          gamerUsername: 'ProFox99',
+          learnerAge: 13,
+          waygroundStats: {
+            wg_wayarena: {
+              level: 3,
+              wins: 2,
+              bestScore: 1450,
+              totalSolved: 18,
+              bestStreak: 6,
+              tierLabel: 'Mage',
+              updatedAt: 1700000000000,
+            },
+          },
         },
       });
     expect(put.status).toBe(200);
     expect(put.body.user.activeCourseId).toBe('grade_8');
     expect(put.body.progress.totalXp).toBe(140);
     expect(put.body.progress.gems).toBe(160);
+    expect(put.body.progress.gamerUsername).toBe('ProFox99');
+    expect(put.body.progress.learnerAge).toBe(13);
+    expect(put.body.progress.waygroundStats.wg_wayarena.bestScore).toBe(1450);
 
     // Friend search + request + accept
     const search = await request(app)

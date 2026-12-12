@@ -4,6 +4,7 @@
   var powerupHandlers = [];
   var pauseHandlers = [];
   var arenaHandlers = [];
+  var lastGamerTag = '';
   var reqCounter = 0;
   var lastScoreSentAt = 0;
   var lastScoreSent = -1;
@@ -46,6 +47,9 @@
         }
       }
     } else if (data.type === 'MILO_ARENA_MSG' && data.event) {
+      if (data.event.type === 'ws_status' && data.event.displayName) {
+        lastGamerTag = String(data.event.displayName).slice(0, 16);
+      }
       for (var k = 0; k < arenaHandlers.length; k++) {
         try {
           arenaHandlers[k](data.event);
@@ -136,6 +140,9 @@
     },
     onArenaMessage: function (fn) {
       if (typeof fn === 'function') arenaHandlers.push(fn);
+    },
+    getGamerTag: function () {
+      return lastGamerTag;
     },
   };
 })();

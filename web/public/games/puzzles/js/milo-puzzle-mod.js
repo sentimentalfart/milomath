@@ -78,6 +78,22 @@
   }
 
   if (window.MiloBridge) {
+    if (window.MiloBridge.onArenaMessage) {
+      window.MiloBridge.onArenaMessage(function (ev) {
+        if (ev && ev.type === 'ws_status' && ev.displayName) {
+          var badge = document.getElementById('milo-gamer-pill');
+          if (!badge) {
+            badge = document.createElement('div');
+            badge.id = 'milo-gamer-pill';
+            badge.style.cssText =
+              'position:fixed;bottom:10px;left:10px;z-index:99999;padding:4px 10px;border-radius:999px;background:rgba(15,23,42,0.86);border:1px solid rgba(56,189,248,0.45);color:#7dd3fc;font-family:system-ui,sans-serif;font-size:11px;font-weight:800;pointer-events:none;';
+            (document.body || document.documentElement).appendChild(badge);
+          }
+          badge.textContent = '🎮 ' + String(ev.displayName).slice(0, 16);
+        }
+      });
+    }
+
     window.MiloBridge.onPowerupTrigger(function (action) {
       if (action === 'score_boost') {
         window.MiloBridge.requestMath({
@@ -113,6 +129,10 @@
         triggerSolveButton();
         window.MiloBridge.reportScore(currentScore());
         showToast('💎 Gem Boost: Solution + 300 pts!', '#fbbf24');
+      } else if (action === 'checkpoint_bonus') {
+        bonusScore += 200;
+        window.MiloBridge.reportScore(currentScore());
+        showToast('⚡ Math Checkpoint +200 Score!', '#34d399');
       }
     });
   }

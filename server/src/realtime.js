@@ -44,6 +44,50 @@ const PUFFER_AI_BOTS = [
 ];
 const PUFFER_BOT_ANSWERS = ['Ocean', 'Coral', 'Reef', 'Algae', 'Tide', 'Dolphin', 'Kelp', 'Plankton'];
 
+const OTHELLO_DIRS = [
+  [-1, -1], [-1, 0], [-1, 1],
+  [0, -1],           [0, 1],
+  [1, -1],  [1, 0],  [1, 1],
+];
+
+function createOthelloInitialBoard() {
+  const b = Array(64).fill(0);
+  b[27] = 2; // (3,3) White
+  b[28] = 1; // (3,4) Black
+  b[35] = 1; // (4,3) Black
+  b[36] = 2; // (4,4) White
+  return b;
+}
+
+function getOthelloFlips(board, idx, color) {
+  if (!Number.isInteger(idx) || idx < 0 || idx >= 64 || board[idx] !== 0) return [];
+  const opp = color === 1 ? 2 : 1;
+  const r0 = Math.floor(idx / 8);
+  const c0 = idx % 8;
+  const allFlips = [];
+  for (const [dr, dc] of OTHELLO_DIRS) {
+    let r = r0 + dr;
+    let c = c0 + dc;
+    const line = [];
+    while (r >= 0 && r < 8 && c >= 0 && c < 8 && board[r * 8 + c] === opp) {
+      line.push(r * 8 + c);
+      r += dr;
+      c += dc;
+    }
+    if (line.length > 0 && r >= 0 && r < 8 && c >= 0 && c < 8 && board[r * 8 + c] === color) {
+      allFlips.push(...line);
+    }
+  }
+  return allFlips;
+}
+
+function hasAnyOthelloMove(board, color) {
+  for (let i = 0; i < 64; i += 1) {
+    if (getOthelloFlips(board, i, color).length > 0) return true;
+  }
+  return false;
+}
+
 function sanitizeArenaNick(raw, fallback) {
   const clean = String(raw || '').trim().slice(0, 14);
   if (!clean) return String(fallback || 'Player').slice(0, 14);
@@ -141,6 +185,7 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
   const chessRooms = new Map(); // code -> chess room
   const duelRooms = new Map(); // code -> 1v1 wizard duel room
   const pufferRooms = new Map(); // code -> Puffer Party room
+  const othelloRooms = new Map(); // code -> 8x8 Math Othello room
   const liveArenas = new Map(); // gameId -> Map<userId, playerSnapshot>
 
   let bossLevel = 1;
@@ -523,6 +568,41 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
     return new Set(socketsByUser.keys());
   }
 
+  function serializeOthelloList() {
+    const out = [];
+    for (const r of othelloRooms.values()) {
+      if (!r.isPublic && r.status === 'waiting') continue;
+      out.push({
+        code: r.code,
+        blackName: r.blackName,
+        whiteName: r.whiteName,
+        status: r.status,
+        isPublic: r.isPublic,
+        turn: r.turn,
+        moveCount: r.moveCount,
+      });
+    }
+    return out.slice(0, 20);
+  }
+
+  function serializeOthelloRoom(r) {
+    return {
+      code: r.code,
+      blackUserId: r.blackUserId,
+      blackName: r.blackName,
+      whiteUserId: r.whiteUserId,
+      whiteName: r.whiteName,
+      board: r.board,
+      turn: r.turn,
+      moveCount: r.moveCount,
+      lastMove: r.lastMove,
+      status: r.status,
+      winner: r.winner,
+      isPublic: r.isPublic,
+      lastEvent: r.lastEvent,
+    };
+  }
+
   function serializeLiveArenaPlayers(gameId) {
     const arena = liveArenas.get(gameId);
     if (!arena) return [];
@@ -574,6 +654,7 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
       chessRooms: serializeChessList(),
       duelRooms: serializeDuelList(),
       pufferRooms: serializePufferList(),
+      othelloRooms: serializeOthelloList(),
       liveArenaCounts: getLiveArenaCounts(),
     };
   }
@@ -695,6 +776,11 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
     for (const [code, pr] of pufferRooms.entries()) {
       if (now - pr.updatedAt > ROOM_IDLE_TTL_MS) {
         pufferRooms.delete(code);
+      }
+    }
+    for (const [code, or] of othelloRooms.entries()) {
+      if (now - or.updatedAt > ROOM_IDLE_TTL_MS * 2) {
+        othelloRooms.delete(code);
       }
     }
     pruneVolatileChats(now);
@@ -1670,6 +1756,131 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
               }
               broadcastAll({ type: 'puffer:list', rooms: serializePufferList() });
             }
+            break;
+          }
+
+          // ------------------------------------------------------------------
+          // Online Math Othello Tables
+          // ------------------------------------------------------------------
+          case 'othello:list': {
+            sendToSocket(ws, { type: 'othello:list', rooms: serializeOthelloList() });
+            break;
+          }
+
+          case 'othello:create': {
+            if (othelloRooms.size >= MAX_ROOMS_PER_TYPE) {
+              sendToSocket(ws, { type: 'othello:error', error: 'Othello room limit reached.' });
+              return;
+            }
+            const code = generateRoomCode(othelloRooms);
+            const room = {
+              code,
+              blackUserId: freshProfile.userId,
+              blackName: freshProfile.displayName,
+              whiteUserId: null,
+              whiteName: null,
+              board: createOthelloInitialBoard(),
+              turn: 1,
+              moveCount: 0,
+              lastMove: null,
+              status: 'waiting',
+              winner: null,
+              isPublic: msg.isPublic !== false,
+              lastEvent: `${freshProfile.displayName} opened an Othello table!`,
+              updatedAt: now,
+            };
+            othelloRooms.set(code, room);
+            ws.currentOthelloCode = code;
+            sendToSocket(ws, { type: 'othello:state', room: serializeOthelloRoom(room) });
+            broadcastAll({ type: 'othello:list', rooms: serializeOthelloList() });
+            break;
+          }
+
+          case 'othello:join': {
+            const code = String(msg.code || '').trim().toUpperCase();
+            const room = othelloRooms.get(code);
+            if (!room) {
+              sendToSocket(ws, { type: 'othello:error', error: `Othello table ${code} not found.` });
+              return;
+            }
+            if (
+              room.blackUserId !== freshProfile.userId &&
+              room.whiteUserId !== null &&
+              room.whiteUserId !== freshProfile.userId
+            ) {
+              sendToSocket(ws, { type: 'othello:error', error: 'Othello table already has 2 players.' });
+              return;
+            }
+            if (room.whiteUserId === null && room.blackUserId !== freshProfile.userId) {
+              room.whiteUserId = freshProfile.userId;
+              room.whiteName = freshProfile.displayName;
+              room.status = 'playing';
+              room.lastEvent = `${freshProfile.displayName} joined! Black moves first.`;
+            }
+            room.updatedAt = now;
+            ws.currentOthelloCode = code;
+            broadcastUsers([room.blackUserId, room.whiteUserId], {
+              type: 'othello:state',
+              room: serializeOthelloRoom(room),
+            });
+            broadcastAll({ type: 'othello:list', rooms: serializeOthelloList() });
+            break;
+          }
+
+          case 'othello:move': {
+            const code = String(msg.code || ws.currentOthelloCode || '').trim().toUpperCase();
+            const room = othelloRooms.get(code);
+            if (!room || room.status !== 'playing') return;
+            const myColor =
+              room.blackUserId === freshProfile.userId
+                ? 1
+                : room.whiteUserId === freshProfile.userId
+                  ? 2
+                  : 0;
+            if (!myColor || room.turn !== myColor) {
+              sendToSocket(ws, { type: 'othello:error', error: 'Wait for your turn!' });
+              return;
+            }
+            const idx = Number(msg.cellIndex);
+            const flips = getOthelloFlips(room.board, idx, myColor);
+            if (flips.length === 0) {
+              sendToSocket(ws, { type: 'othello:error', error: 'Illegal Othello move.' });
+              return;
+            }
+            room.board[idx] = myColor;
+            for (const f of flips) room.board[f] = myColor;
+            room.moveCount += 1;
+            room.lastMove = idx;
+
+            const opp = myColor === 1 ? 2 : 1;
+            if (hasAnyOthelloMove(room.board, opp)) {
+              room.turn = opp;
+              room.lastEvent = `${freshProfile.displayName} flipped ${flips.length} disc${flips.length === 1 ? '' : 's'}!`;
+            } else if (hasAnyOthelloMove(room.board, myColor)) {
+              room.turn = myColor;
+              room.lastEvent = `Opponent has no legal moves—${freshProfile.displayName} goes again!`;
+            } else {
+              room.status = 'finished';
+              let blackCnt = 0;
+              let whiteCnt = 0;
+              for (const cell of room.board) {
+                if (cell === 1) blackCnt += 1;
+                else if (cell === 2) whiteCnt += 1;
+              }
+              room.winner = blackCnt > whiteCnt ? 1 : whiteCnt > blackCnt ? 2 : 'draw';
+              room.lastEvent = `Game Over! Black ${blackCnt} – White ${whiteCnt}`;
+            }
+            room.updatedAt = now;
+            broadcastUsers([room.blackUserId, room.whiteUserId], {
+              type: 'othello:state',
+              room: serializeOthelloRoom(room),
+            });
+            broadcastAll({ type: 'othello:list', rooms: serializeOthelloList() });
+            break;
+          }
+
+          case 'othello:leave': {
+            ws.currentOthelloCode = null;
             break;
           }
 

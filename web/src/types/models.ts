@@ -390,6 +390,42 @@ export interface ChessRoomState {
   reactions: { id: string; displayName: string; reaction: string }[];
 }
 
+export interface WaygroundGameProgress {
+  level: number;
+  wins: number;
+  bestScore: number;
+  totalSolved: number;
+  bestStreak: number;
+  tierLabel: string;
+  updatedAt: number;
+}
+
+export interface OthelloRoomSummary {
+  code: string;
+  blackName: string;
+  whiteName: string | null;
+  status: 'waiting' | 'playing' | 'finished';
+  isPublic: boolean;
+  turn: 1 | 2;
+  moveCount: number;
+}
+
+export interface OthelloRoomState {
+  code: string;
+  blackUserId: number;
+  blackName: string;
+  whiteUserId: number | null;
+  whiteName: string | null;
+  board: number[]; // 64 cells: 0 empty, 1 black, 2 white
+  turn: 1 | 2;
+  moveCount: number;
+  lastMove: number | null;
+  status: 'waiting' | 'playing' | 'finished';
+  winner: 1 | 2 | 'draw' | null;
+  isPublic: boolean;
+  lastEvent: string;
+}
+
 export interface DuelRoomSummary {
   code: string;
   hostName: string;
@@ -440,6 +476,7 @@ export interface ArcadeOverview {
   chessRooms?: ChessRoomSummary[];
   duelRooms?: DuelRoomSummary[];
   pufferRooms?: PufferRoomSummary[];
+  othelloRooms?: OthelloRoomSummary[];
   liveArenaCounts?: Record<string, number>;
   trendingGames?: TrendingGameStat[];
 }
@@ -527,6 +564,9 @@ export interface UserProgressSnapshot {
   dailyGoalMinutes?: number;
   hasCompletedOnboarding?: boolean;
   accountUsername?: string | null;
+  gamerUsername?: string | null;
+  learnerAge?: number | null;
+  waygroundStats?: Record<string, WaygroundGameProgress>;
   ownedItems: string[];
   equippedThemeId: string;
   equippedCharacterId: string;

@@ -59,10 +59,13 @@ export function OpenSourceGameHost({
   wsStatus = 'offline',
   currentUserId,
   displayName,
+  gamerTag,
+  difficultyLabel,
   hasBots = false,
   multiplayerMode = 'solo',
   onLeaderboardUpdate,
   onSpendGems,
+  onBonusReward,
   onCreditRewards,
   onExit,
 }: {
@@ -84,10 +87,13 @@ export function OpenSourceGameHost({
   wsStatus?: WsConnectionStatus;
   currentUserId?: number;
   displayName?: string;
+  gamerTag?: string;
+  difficultyLabel?: string;
   hasBots?: boolean;
   multiplayerMode?: 'live_arena' | 'online_rival_lobby' | 'solo';
   onLeaderboardUpdate?: (gameId: ArcadeGameId, rows: GameLeaderboardEntry[]) => void;
   onSpendGems: (amount: number, reason: string) => Promise<void>;
+  onBonusReward?: (xp: number, gems: number) => void;
   onCreditRewards: (payload: {
     score: number;
     revivesCompleted: number;
@@ -96,6 +102,7 @@ export function OpenSourceGameHost({
   }) => Promise<void>;
   onExit: () => void;
 }) {
+  const effectiveGamerTag = gamerTag || displayName || 'Player';
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
@@ -103,6 +110,7 @@ export function OpenSourceGameHost({
   const [liveScore, setLiveScore] = useState(0);
   const [revivesCount, setRevivesCount] = useState(0);
   const [challenge, setChallenge] = useState<PendingChallenge | null>(null);
+  const [nextMathSec, setNextMathSec] = useState(45);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [wideMode, setWideMode] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -197,7 +205,7 @@ export function OpenSourceGameHost({
     win.postMessage(payload, window.location.origin);
   }, []);
 
-  // Sync realtime WebSocket status into iframe whenever connection state changes
+  // Sync realtime WebSocket status + Gamer Username into iframe whenever connection state changes
   useEffect(() => {
     sendToIframe({
       type: 'MILO_ARENA_MSG',
@@ -205,10 +213,10 @@ export function OpenSourceGameHost({
         type: 'ws_status',
         status: wsStatus,
         selfUserId: currentUserId || null,
-        displayName: displayName || 'Player',
+        displayName: effectiveGamerTag,
       },
     });
-  }, [wsStatus, currentUserId, displayName, sendToIframe]);
+  }, [wsStatus, currentUserId, effectiveGamerTag, sendToIframe]);
 
   // Subscribe to realtime arena events for this gameId
   useEffect(() => {
@@ -238,7 +246,7 @@ export function OpenSourceGameHost({
     realtime.send({
       type: 'arena:join',
       gameId,
-      nick: displayName || 'Player',
+      nick: effectiveGamerTag,
       hue: 195,
       includeBots: true,
       state: { mode: 'online_rival_lobby', score: highestReportedScoreRef.current },
@@ -257,7 +265,7 @@ export function OpenSourceGameHost({
       realtime.send({ type: 'arena:leave', gameId });
       setLiveRivals([]);
     };
-  }, [realtime, multiplayerMode, rivalLobbyOnline, wsStatus, gameId, displayName]);
+  }, [realtime, multiplayerMode, rivalLobbyOnline, wsStatus, gameId, effectiveGamerTag]);
 
   // Leave any active arena on unmount
   useEffect(() => {
@@ -289,7 +297,7 @@ export function OpenSourceGameHost({
             type: 'ws_status',
             status: wsStatus,
             selfUserId: currentUserId || null,
-            displayName: displayName || 'Player',
+            displayName: effectiveGamerTag,
           },
         });
       } else if (data.type === 'MILO_MATH_CHALLENGE') {
@@ -347,7 +355,45 @@ export function OpenSourceGameHost({
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [creditRunIfEligible, realtime, gameId, sendToIframe, wsStatus, currentUserId, displayName]);
+  }, [
+    creditRunIfEligible,
+    realtime,
+    gameId,
+    sendToIframe,
+    wsStatus,
+    currentUserId,
+    effectiveGamerTag,
+  ]);
+
+  const openMidGameCheckpoint = useCallback(() => {
+    if (challenge) return;
+    sendToIframe({ type: 'MILO_PAUSE', paused: true });
+    setChallenge({
+      requestId: `checkpoint_${Date.now()}`,
+      kind: 'checkpoint',
+      requiredCount: 1,
+      title: '⚡ Mid-Game Math Checkpoint!',
+      subtitle: `${difficultyLabel || 'Course Difficulty'} — Solve 1 question for +150 Score, +15 XP, +5 Gems & In-Game Boost!`,
+    });
+  }, [challenge, difficultyLabel, sendToIframe]);
+
+  // Continuous 45-second mid-game math checkpoint across every hosted game
+  useEffect(() => {
+    if (challenge) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      setNextMathSec((prev) => {
+        if (prev <= 1) {
+          window.setTimeout(() => {
+            openMidGameCheckpoint();
+          }, 0);
+          return 45;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [challenge, openMidGameCheckpoint]);
 
   const focusIframe = useCallback(() => {
     window.setTimeout(() => {
@@ -363,14 +409,31 @@ export function OpenSourceGameHost({
   const resolveChallenge = (passed: boolean) => {
     if (!challenge) return;
     const reqId = challenge.requestId;
-    const isRevive = challenge.kind === 'revive';
+    const kind = challenge.kind;
     setChallenge(null);
+    if (kind === 'checkpoint') {
+      sendToIframe({ type: 'MILO_PAUSE', paused: false });
+      setNextMathSec(45);
+      if (passed) {
+        const nextScore = Math.max(highestReportedScoreRef.current, liveScore) + 150;
+        highestReportedScoreRef.current = nextScore;
+        setLiveScore(nextScore);
+        onBonusReward?.(15, 5);
+        sendToIframe({ type: 'MILO_TRIGGER_POWERUP', action: 'checkpoint_bonus' });
+        showToast('Checkpoint Cleared! +150 Score, +15 XP & +5 Gems!');
+      } else {
+        showToast('Checkpoint skipped — next math gate in 45s.');
+      }
+      focusIframe();
+      return;
+    }
+
     sendToIframe({
       type: 'MILO_MATH_RESULT',
       requestId: reqId,
       passed,
     });
-    if (passed && isRevive) {
+    if (passed && kind === 'revive') {
       setRevivesCount((c) => c + 1);
       showToast('Rebooted! Keep pushing your score!');
     } else if (passed) {
@@ -477,6 +540,14 @@ export function OpenSourceGameHost({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 text-xs font-extrabold text-emerald-300">
+            🎮 {effectiveGamerTag}
+          </span>
+          {difficultyLabel && (
+            <span className="hidden rounded-full border border-purple-500/40 bg-purple-500/15 px-3 py-1 text-[11px] font-extrabold text-purple-200 sm:inline-flex">
+              {difficultyLabel}
+            </span>
+          )}
           <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-extrabold text-sky-300">
             <Trophy className="h-3.5 w-3.5" />
             Score {liveScore.toLocaleString()}
@@ -531,6 +602,14 @@ export function OpenSourceGameHost({
               </span>
             </button>
           ))}
+          <button
+            type="button"
+            onClick={openMidGameCheckpoint}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/55 bg-emerald-500/20 px-3 py-2 text-xs font-extrabold text-emerald-200 hover:bg-emerald-500/35"
+          >
+            <Calculator className="h-3.5 w-3.5 text-emerald-300" />
+            Math Gate ({nextMathSec}s) · Boost Now
+          </button>
           <button
             type="button"
             onClick={() => void handleGemBoostClick()}
