@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Bot,
   Calculator,
   Crown,
   ExternalLink,
   Gem,
+  Globe,
   Maximize2,
   Minimize2,
   RotateCcw,
   Sparkles,
   Trophy,
+  Users,
 } from 'lucide-react';
 import type { ArcadeGameId, GameLeaderboardEntry, MathQuestion } from '../../types/models';
 import { fetchGameLeaderboard } from '../../engine/apiClient';
+import type { MiloRealtimeClient, WsConnectionStatus } from '../../engine/realtimeClient';
 import { MathReviveGate } from '../MathReviveGate';
 
 export interface OssPowerupAction {
@@ -27,6 +31,13 @@ interface PendingChallenge {
   requiredCount: number;
   title: string;
   subtitle: string;
+}
+
+export interface LiveArenaPlayer {
+  userId: number;
+  displayName: string;
+  nick: string;
+  score: number;
 }
 
 export function OpenSourceGameHost({
@@ -44,6 +55,12 @@ export function OpenSourceGameHost({
   userGems,
   leaderboard,
   authToken,
+  realtime,
+  wsStatus = 'offline',
+  currentUserId,
+  displayName,
+  hasBots = false,
+  multiplayerMode = 'solo',
   onLeaderboardUpdate,
   onSpendGems,
   onCreditRewards,
@@ -63,6 +80,12 @@ export function OpenSourceGameHost({
   userGems: number;
   leaderboard: GameLeaderboardEntry[];
   authToken?: string | null;
+  realtime?: MiloRealtimeClient;
+  wsStatus?: WsConnectionStatus;
+  currentUserId?: number;
+  displayName?: string;
+  hasBots?: boolean;
+  multiplayerMode?: 'live_arena' | 'online_rival_lobby' | 'solo';
   onLeaderboardUpdate?: (gameId: ArcadeGameId, rows: GameLeaderboardEntry[]) => void;
   onSpendGems: (amount: number, reason: string) => Promise<void>;
   onCreditRewards: (payload: {
@@ -83,6 +106,8 @@ export function OpenSourceGameHost({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [wideMode, setWideMode] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [rivalLobbyOnline, setRivalLobbyOnline] = useState(false);
+  const [liveRivals, setLiveRivals] = useState<LiveArenaPlayer[]>([]);
   const [remoteLeaderboard, setRemoteLeaderboard] = useState<GameLeaderboardEntry[] | null>(null);
   const [lastRewardBanner, setLastRewardBanner] = useState<{
     score: number;
@@ -95,6 +120,7 @@ export function OpenSourceGameHost({
   const toastTimerRef = useRef<number | null>(null);
   const highestReportedScoreRef = useRef(0);
   const creditedCurrentRunRef = useRef(false);
+  const joinedArenaRef = useRef(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -165,6 +191,84 @@ export function OpenSourceGameHost({
     [authToken, gameId, onCreditRewards, onLeaderboardUpdate]
   );
 
+  const sendToIframe = useCallback((payload: Record<string, unknown>) => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    win.postMessage(payload, window.location.origin);
+  }, []);
+
+  // Sync realtime WebSocket status into iframe whenever connection state changes
+  useEffect(() => {
+    sendToIframe({
+      type: 'MILO_ARENA_MSG',
+      event: {
+        type: 'ws_status',
+        status: wsStatus,
+        selfUserId: currentUserId || null,
+        displayName: displayName || 'Player',
+      },
+    });
+  }, [wsStatus, currentUserId, displayName, sendToIframe]);
+
+  // Subscribe to realtime arena events for this gameId
+  useEffect(() => {
+    if (!realtime) return;
+    const unsub = realtime.subscribe((ev) => {
+      if (
+        (ev.type === 'arena:joined' || ev.type === 'arena:snapshot' || ev.type === 'arena:event') &&
+        ev.gameId === gameId
+      ) {
+        if (ev.type === 'arena:joined' || ev.type === 'arena:snapshot') {
+          const players = Array.isArray(ev.players) ? (ev.players as LiveArenaPlayer[]) : [];
+          setLiveRivals(players);
+        }
+        sendToIframe({ type: 'MILO_ARENA_MSG', event: ev });
+      }
+    });
+    return () => {
+      unsub();
+    };
+  }, [realtime, gameId, sendToIframe]);
+
+  // Manage Online + Bots Rival Lobby presence for bot games
+  useEffect(() => {
+    if (!realtime || multiplayerMode !== 'online_rival_lobby' || !rivalLobbyOnline) return;
+    if (wsStatus !== 'connected') return;
+    joinedArenaRef.current = true;
+    realtime.send({
+      type: 'arena:join',
+      gameId,
+      nick: displayName || 'Player',
+      hue: 195,
+      includeBots: true,
+      state: { mode: 'online_rival_lobby', score: highestReportedScoreRef.current },
+    });
+    const pingId = window.setInterval(() => {
+      realtime.send({
+        type: 'arena:state',
+        gameId,
+        score: highestReportedScoreRef.current,
+        state: { mode: 'online_rival_lobby', score: highestReportedScoreRef.current },
+      });
+    }, 2000);
+    return () => {
+      window.clearInterval(pingId);
+      joinedArenaRef.current = false;
+      realtime.send({ type: 'arena:leave', gameId });
+      setLiveRivals([]);
+    };
+  }, [realtime, multiplayerMode, rivalLobbyOnline, wsStatus, gameId, displayName]);
+
+  // Leave any active arena on unmount
+  useEffect(() => {
+    return () => {
+      if (joinedArenaRef.current && realtime) {
+        joinedArenaRef.current = false;
+        realtime.send({ type: 'arena:leave', gameId });
+      }
+    };
+  }, [realtime, gameId]);
+
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
@@ -178,6 +282,16 @@ export function OpenSourceGameHost({
         if (s > highestReportedScoreRef.current) {
           highestReportedScoreRef.current = s;
         }
+      } else if (data.type === 'MILO_READY') {
+        sendToIframe({
+          type: 'MILO_ARENA_MSG',
+          event: {
+            type: 'ws_status',
+            status: wsStatus,
+            selfUserId: currentUserId || null,
+            displayName: displayName || 'Player',
+          },
+        });
       } else if (data.type === 'MILO_MATH_CHALLENGE') {
         setChallenge({
           requestId: String(data.requestId || ''),
@@ -196,18 +310,44 @@ export function OpenSourceGameHost({
         const revives = Math.max(0, Math.floor(Number(data.revivesCompleted) || 0));
         setLiveScore(finalScore);
         void creditRunIfEligible(finalScore, revives);
+      } else if (data.type === 'MILO_ARENA_JOIN' && realtime) {
+        joinedArenaRef.current = true;
+        realtime.send({
+          type: 'arena:join',
+          gameId: String(data.gameId || gameId),
+          nick: data.nick,
+          hue: data.hue,
+          includeBots: data.includeBots,
+          state: data.state,
+        });
+      } else if (data.type === 'MILO_ARENA_LEAVE' && realtime) {
+        joinedArenaRef.current = false;
+        realtime.send({
+          type: 'arena:leave',
+          gameId: String(data.gameId || gameId),
+        });
+        setLiveRivals([]);
+      } else if (data.type === 'MILO_ARENA_STATE' && realtime) {
+        realtime.send({
+          type: 'arena:state',
+          gameId: String(data.gameId || gameId),
+          state: data.state,
+          score: data.score,
+          includeBots: data.includeBots,
+        });
+      } else if (data.type === 'MILO_ARENA_EVENT' && realtime) {
+        const evt = (data.event as Record<string, unknown>) || {};
+        realtime.send({
+          type: 'arena:event',
+          gameId: String(data.gameId || gameId),
+          ...evt,
+        });
       }
     };
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [creditRunIfEligible]);
-
-  const sendToIframe = useCallback((payload: Record<string, unknown>) => {
-    const win = iframeRef.current?.contentWindow;
-    if (!win) return;
-    win.postMessage(payload, window.location.origin);
-  }, []);
+  }, [creditRunIfEligible, realtime, gameId, sendToIframe, wsStatus, currentUserId, displayName]);
 
   const focusIframe = useCallback(() => {
     window.setTimeout(() => {
@@ -284,6 +424,10 @@ export function OpenSourceGameHost({
   };
 
   const handleSaveAndExit = async () => {
+    if (joinedArenaRef.current && realtime) {
+      joinedArenaRef.current = false;
+      realtime.send({ type: 'arena:leave', gameId });
+    }
     const best = Math.max(highestReportedScoreRef.current, liveScore);
     if (best > 0 && !creditedCurrentRunRef.current) {
       await creditRunIfEligible(best, revivesCount);
@@ -399,6 +543,65 @@ export function OpenSourceGameHost({
 
         <span className="text-[11px] font-semibold text-slate-400">{controlsHint}</span>
       </div>
+
+      {/* Online + Bots Match Mode Switcher (for AI Bot games) */}
+      {hasBots && multiplayerMode === 'online_rival_lobby' && (
+        <div className="milo-card flex flex-wrap items-center justify-between gap-3 rounded-2xl border-cyan-500/35 px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-extrabold tracking-wide text-cyan-300 uppercase">
+              Match Mode:
+            </span>
+            <button
+              type="button"
+              onClick={() => setRivalLobbyOnline(false)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                !rivalLobbyOnline
+                  ? 'bg-sky-500 text-slate-950'
+                  : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <Bot className="h-3.5 w-3.5" /> Solo vs AI Bots
+            </button>
+            <button
+              type="button"
+              disabled={!authToken || wsStatus !== 'connected'}
+              onClick={() => setRivalLobbyOnline(true)}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition disabled:opacity-45 ${
+                rivalLobbyOnline
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <Globe className="h-3.5 w-3.5" /> Online + Bots Rival Lobby
+            </button>
+          </div>
+          {rivalLobbyOnline ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1 font-extrabold text-emerald-300">
+                <Users className="h-3.5 w-3.5" /> {liveRivals.length} Live:
+              </span>
+              {liveRivals
+                .slice()
+                .sort((a, b) => b.score - a.score)
+                .slice(0, 4)
+                .map((r) => (
+                  <span
+                    key={r.userId}
+                    className="rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-200"
+                  >
+                    {r.nick || r.displayName}: {r.score.toLocaleString()}
+                  </span>
+                ))}
+            </div>
+          ) : (
+            <span className="text-[11px] font-semibold text-slate-400">
+              {wsStatus === 'connected'
+                ? 'Switch to Online + Bots to race classmates’ live scores alongside the AI!'
+                : 'Play offline vs AI Bots (connect online to sync rival scores live)'}
+            </span>
+          )}
+        </div>
+      )}
 
       {toast && (
         <div className="rounded-2xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-2 text-xs font-extrabold text-emerald-300">

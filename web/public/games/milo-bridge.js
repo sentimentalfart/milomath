@@ -3,9 +3,11 @@
   var pendingRequests = {};
   var powerupHandlers = [];
   var pauseHandlers = [];
+  var arenaHandlers = [];
   var reqCounter = 0;
   var lastScoreSentAt = 0;
   var lastScoreSent = -1;
+  var lastArenaStateAt = 0;
 
   function post(payload) {
     try {
@@ -39,6 +41,14 @@
       for (var j = 0; j < pauseHandlers.length; j++) {
         try {
           pauseHandlers[j](Boolean(data.paused));
+        } catch {
+          // ignore handler errors
+        }
+      }
+    } else if (data.type === 'MILO_ARENA_MSG' && data.event) {
+      for (var k = 0; k < arenaHandlers.length; k++) {
+        try {
+          arenaHandlers[k](data.event);
         } catch {
           // ignore handler errors
         }
@@ -90,6 +100,42 @@
     },
     onPauseChange: function (fn) {
       if (typeof fn === 'function') pauseHandlers.push(fn);
+    },
+    joinArena: function (gameId, opts) {
+      var o = opts || {};
+      post({
+        type: 'MILO_ARENA_JOIN',
+        gameId: String(gameId || ''),
+        nick: String(o.nick || '').slice(0, 14),
+        hue: Number(o.hue) || 195,
+        includeBots: o.includeBots !== false,
+        state: o.state || {},
+      });
+    },
+    leaveArena: function (gameId) {
+      post({ type: 'MILO_ARENA_LEAVE', gameId: String(gameId || '') });
+    },
+    sendArenaState: function (gameId, state, score, includeBots) {
+      var now = Date.now();
+      if (now - lastArenaStateAt < 95) return;
+      lastArenaStateAt = now;
+      post({
+        type: 'MILO_ARENA_STATE',
+        gameId: String(gameId || ''),
+        state: state || {},
+        score: Math.max(0, Math.floor(Number(score) || 0)),
+        includeBots: includeBots !== false,
+      });
+    },
+    sendArenaEvent: function (gameId, event) {
+      post({
+        type: 'MILO_ARENA_EVENT',
+        gameId: String(gameId || ''),
+        event: event || {},
+      });
+    },
+    onArenaMessage: function (fn) {
+      if (typeof fn === 'function') arenaHandlers.push(fn);
     },
   };
 })();

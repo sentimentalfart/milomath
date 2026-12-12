@@ -2,6 +2,9 @@ import type { OssPowerupAction } from '../components/games/OpenSourceGameHost';
 
 export type ArcadeCategory =
   | 'all'
+  | 'trending'
+  | 'new_releases'
+  | 'online_bots'
   | 'featured'
   | 'io_action'
   | 'arcade_classics'
@@ -11,12 +14,21 @@ export type ArcadeCategory =
   | 'board_card'
   | 'multiplayer';
 
+export type ArcadeSortMode = 'trending' | 'newest' | 'multiplayer_first' | 'alpha';
+
 export interface ArcadeCatalogEntry {
   id: string;
   title: string;
   emoji: string;
-  category: Exclude<ArcadeCategory, 'all' | 'featured' | 'multiplayer'>;
+  category: Exclude<
+    ArcadeCategory,
+    'all' | 'trending' | 'new_releases' | 'online_bots' | 'featured' | 'multiplayer'
+  >;
   featured?: boolean;
+  hasBots?: boolean;
+  multiplayerMode?: 'live_arena' | 'online_rival_lobby' | 'solo';
+  isNew?: boolean;
+  defaultTrendingRank?: number;
   tag: string;
   subtitle: string;
   iframeSrc: string;
@@ -1188,12 +1200,91 @@ const SHORTS_GAMES: ArcadeCatalogEntry[] = LITTLEJS_SHORTS_SPECS.map(
   })
 );
 
-export const ARCADE_CATALOG: ArcadeCatalogEntry[] = [
+const LIVE_ARENA_IDS = new Set(['agar_io', 'slither_io']);
+
+const BOT_RIVAL_LOBBY_IDS = new Set([
+  'ljs_pong',
+  'ljs_checkers',
+  'ljs_connect4',
+  'ljs_reversi',
+  'ljs_go',
+  'ljs_capturego',
+  'ljs_dominoes',
+  'ljs_tankcombat',
+  'ljs_microracer',
+  'ljs_speedway',
+  'ljs_pool',
+  'ljs_orbitswarm',
+  'ljs_jouster',
+]);
+
+const NEW_RELEASE_IDS = new Set([
+  'agar_io',
+  'slither_io',
+  'ljs_astroblast',
+  'ljs_emojisurvivors',
+  'ljs_geometryjump',
+  'ljs_minigolf',
+  'ljs_pinball',
+  'ljs_pool',
+  'ljs_tankcombat',
+  'ljs_wordly',
+  'ljs3d_render3dracinggame',
+  'ljs3d_render3ddodgegame',
+  'ljs3d_grapplegame',
+  'ljs3d_box2dcar',
+  'puz_bridges',
+  'puz_keen',
+  'puz_pattern',
+  'puz_solo',
+  'puz_untangle',
+]);
+
+export const DEFAULT_TRENDING_ORDER = [
+  'agar_io',
+  'slither_io',
+  'deep_reef',
+  'math_chess',
+  'tetris',
+  'pacman',
+  'dino_run',
+  'ljs_geometryjump',
+  'ljs_emojisurvivors',
+  'ljs3d_render3dracinggame',
+  'puz_bridges',
+  'puz_keen',
+  'ljs_pinball',
+  'outrun_highway',
+  'radius_raid',
+  'ljs_minigolf',
+];
+
+const RAW_CATALOG: ArcadeCatalogEntry[] = [
   ...FEATURED_STANDALONE_GAMES,
   ...LITTLEJS_GAMES,
   ...PUZZLE_GAMES,
   ...SHORTS_GAMES,
 ];
+
+export const ARCADE_CATALOG: ArcadeCatalogEntry[] = RAW_CATALOG.map((entry) => {
+  const isLive = LIVE_ARENA_IDS.has(entry.id);
+  const isBotLobby = BOT_RIVAL_LOBBY_IDS.has(entry.id);
+  const rankIdx = DEFAULT_TRENDING_ORDER.indexOf(entry.id);
+  const hasBots = isLive || isBotLobby;
+  const multiplayerMode: ArcadeCatalogEntry['multiplayerMode'] = isLive
+    ? 'live_arena'
+    : isBotLobby
+      ? 'online_rival_lobby'
+      : 'solo';
+  return {
+    ...entry,
+    hasBots,
+    multiplayerMode,
+    isNew: NEW_RELEASE_IDS.has(entry.id),
+    defaultTrendingRank: rankIdx === -1 ? 999 : rankIdx,
+    keywords: hasBots ? [...entry.keywords, 'bots', 'multiplayer', 'online'] : entry.keywords,
+  };
+});
 
 export const SPECIAL_MULTIPLAYER_GAMES_COUNT = 2; // Deep Reef Trivia + Online Math Chess
 export const TOTAL_ARCADE_GAMES = ARCADE_CATALOG.length + SPECIAL_MULTIPLAYER_GAMES_COUNT;
@@ -1204,4 +1295,166 @@ export function getCatalogEntry(id: string): ArcadeCatalogEntry | undefined {
 
 export function getFeaturedLeaderboardIds(): string[] {
   return ['agar_io', 'slither_io', 'dino_run', 'pacman', 'tetris', 'deep_reef_daily'];
+}
+
+export interface GameQuizAnswers {
+  mood: 'action' | 'puzzle' | 'sports_racing' | 'strategy_board';
+  social: 'online_bots' | 'solo_bots' | 'either';
+  pace: 'fast_reflex' | 'chill_brain' | 'physics_3d';
+  style: 'modern_arena' | 'retro_classic' | 'number_logic';
+}
+
+export interface QuizRecommendation {
+  id: string;
+  title: string;
+  emoji: string;
+  matchPercent: number;
+  reason: string;
+  tag: string;
+  isBotOnline: boolean;
+}
+
+export function recommendGamesFromQuiz(answers: GameQuizAnswers): QuizRecommendation[] {
+  const specialCandidates = [
+    {
+      id: 'deep_reef',
+      title: 'Deep Reef Trivia',
+      emoji: '🐡',
+      category: 'multiplayer' as const,
+      tag: 'ONLINE + BOTS · TRIVIA',
+      hasBots: true,
+      isLive: true,
+      isNew: false,
+      keywords: ['trivia', 'party', 'multiplayer', 'bots', 'online', 'quick'],
+    },
+    {
+      id: 'math_chess',
+      title: 'Online Math Chess',
+      emoji: '♟️',
+      category: 'board_card' as const,
+      tag: 'ONLINE + MILO BOT · CHESS',
+      hasBots: true,
+      isLive: true,
+      isNew: false,
+      keywords: ['chess', 'strategy', 'board', 'multiplayer', 'bots', 'brain'],
+    },
+  ];
+
+  const allCandidates = [
+    ...specialCandidates.map((s) => ({
+      id: s.id,
+      title: s.title,
+      emoji: s.emoji,
+      category: s.category,
+      tag: s.tag,
+      hasBots: s.hasBots,
+      isLive: s.isLive,
+      isNew: s.isNew,
+      keywords: s.keywords,
+    })),
+    ...ARCADE_CATALOG.map((g) => ({
+      id: g.id,
+      title: g.title,
+      emoji: g.emoji,
+      category: g.category,
+      tag: g.tag,
+      hasBots: Boolean(g.hasBots),
+      isLive: g.multiplayerMode === 'live_arena' || g.multiplayerMode === 'online_rival_lobby',
+      isNew: Boolean(g.isNew),
+      keywords: g.keywords,
+    })),
+  ];
+
+  const scored = allCandidates.map((item) => {
+    let score = 52;
+    const reasons: string[] = [];
+
+    if (
+      answers.mood === 'action' &&
+      (item.category === 'io_action' || item.category === 'multiplayer')
+    ) {
+      score += 24;
+      reasons.push('Fast arena action');
+    } else if (answers.mood === 'puzzle' && item.category === 'puzzles_math') {
+      score += 24;
+      reasons.push('Smart puzzle design');
+    } else if (
+      answers.mood === 'sports_racing' &&
+      (item.category === 'sports_racing' || item.category === 'physics_3d')
+    ) {
+      score += 24;
+      reasons.push('High-speed physics & sports');
+    } else if (
+      answers.mood === 'strategy_board' &&
+      (item.category === 'board_card' || item.keywords.includes('strategy'))
+    ) {
+      score += 24;
+      reasons.push('Deep strategy matchup');
+    }
+
+    if (answers.social === 'online_bots') {
+      if (item.isLive || item.hasBots) {
+        score += 22;
+        reasons.push('Online + Bots Multiplayer');
+      } else {
+        score -= 6;
+      }
+    } else if (answers.social === 'solo_bots') {
+      if (item.hasBots || !item.isLive) score += 12;
+      if (item.hasBots) reasons.push('Smart AI Bots');
+    } else {
+      score += 8;
+    }
+
+    if (
+      answers.pace === 'fast_reflex' &&
+      (item.category === 'io_action' ||
+        item.category === 'arcade_classics' ||
+        item.category === 'sports_racing')
+    ) {
+      score += 14;
+      reasons.push('Quick reflexes');
+    } else if (
+      answers.pace === 'chill_brain' &&
+      (item.category === 'puzzles_math' || item.category === 'board_card')
+    ) {
+      score += 14;
+      reasons.push('Think at your own pace');
+    } else if (answers.pace === 'physics_3d' && item.category === 'physics_3d') {
+      score += 18;
+      reasons.push('3D & Box2D physics');
+    }
+
+    if (
+      answers.style === 'modern_arena' &&
+      (item.id === 'agar_io' || item.id === 'slither_io' || item.id === 'deep_reef' || item.isNew)
+    ) {
+      score += 12;
+    } else if (answers.style === 'retro_classic' && item.category === 'arcade_classics') {
+      score += 12;
+      reasons.push('Iconic arcade feel');
+    } else if (
+      answers.style === 'number_logic' &&
+      (item.category === 'puzzles_math' || item.id === 'math_2048')
+    ) {
+      score += 12;
+      reasons.push('Logic & numbers focus');
+    }
+
+    const rankIdx = DEFAULT_TRENDING_ORDER.indexOf(item.id);
+    if (rankIdx !== -1 && rankIdx < 10) score += 4;
+
+    return {
+      id: item.id,
+      title: item.title,
+      emoji: item.emoji,
+      matchPercent: Math.max(62, Math.min(99, Math.round(score))),
+      reason: reasons.slice(0, 2).join(' · ') || 'Great all-around math mod',
+      tag: item.tag,
+      isBotOnline: item.hasBots || item.isLive,
+    };
+  });
+
+  scored.sort((a, b) => b.matchPercent - a.matchPercent);
+  return scored.slice(0, 6);
 }

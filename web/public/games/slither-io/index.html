@@ -111,6 +111,55 @@
     }
     .card h1 { margin: 0 0 6px; font-size: 24px; font-weight: 900; color: #34d399; }
     .card p { margin: 0 0 14px; font-size: 12px; color: #94a3b8; line-height: 1.5; }
+    .mode-tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .mode-tab {
+      flex: 1;
+      border: 1px solid #334155;
+      background: #020617;
+      color: #cbd5e1;
+      border-radius: 12px;
+      padding: 9px 10px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .mode-tab.active {
+      border-color: #34d399;
+      background: rgba(16, 185, 129, 0.22);
+      color: #6ee7b7;
+    }
+    .bots-opt {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #cbd5e1;
+      margin-bottom: 12px;
+      cursor: pointer;
+    }
+    .bots-opt.hidden { display: none; }
+    .net-pill {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      margin-bottom: 12px;
+      background: rgba(250, 204, 21, 0.14);
+      color: #fde047;
+      border: 1px solid rgba(250, 204, 21, 0.4);
+    }
+    .net-pill.online {
+      background: rgba(16, 185, 129, 0.15);
+      color: #6ee7b7;
+      border-color: rgba(16, 185, 129, 0.45);
+    }
     .nick {
       width: 100%;
       padding: 10px 12px;
@@ -165,6 +214,7 @@
   </div>
 
   <div class="hud-bottom">
+    <div class="pill">Mode: <strong id="hudMode">Bots</strong></div>
     <div class="pill">Length: <strong id="hudLen">25</strong></div>
     <div class="pill">Peak: <strong id="hudPeak">25</strong></div>
     <div class="pill">Shield: <strong id="hudShield">3s</strong></div>
@@ -179,6 +229,15 @@
         Steer with your mouse or finger, eat glowing orbs, cut off rival snakes so they burst into
         loot, hold <strong>Space / Click</strong> to Turbo Boost, and solve math to grow or reboot!
       </p>
+      <div id="netStatusPill" class="net-pill">Connecting... (Bots always ready)</div>
+      <div class="mode-tabs">
+        <button type="button" id="modeBotsBtn" class="mode-tab active">🤖 Solo vs Bots</button>
+        <button type="button" id="modeOnlineBtn" class="mode-tab">🌐 Online Multiplayer</button>
+      </div>
+      <label id="includeBotsWrap" class="bots-opt hidden">
+        <input id="includeBotsChk" type="checkbox" checked />
+        <span>Include AI Bots (Online + Bots)</span>
+      </label>
       <input id="nickInput" class="nick" type="text" maxlength="14" value="MiloViper" placeholder="Snake Name" />
       <button type="button" id="playBtn" class="primary">Slither In</button>
     </div>

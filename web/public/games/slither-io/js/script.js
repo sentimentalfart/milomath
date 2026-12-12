@@ -40,6 +40,12 @@
   var hudLenEl = document.getElementById('hudLen');
   var hudPeakEl = document.getElementById('hudPeak');
   var hudShieldEl = document.getElementById('hudShield');
+  var hudModeEl = document.getElementById('hudMode');
+  var netStatusPill = document.getElementById('netStatusPill');
+  var modeBotsBtn = document.getElementById('modeBotsBtn');
+  var modeOnlineBtn = document.getElementById('modeOnlineBtn');
+  var includeBotsWrap = document.getElementById('includeBotsWrap');
+  var includeBotsChk = document.getElementById('includeBotsChk');
   var boostBtn = document.getElementById('boostBtn');
   var toastEl = document.getElementById('toast');
 
@@ -98,6 +104,63 @@
   var boosting = false;
   var boostTrailTick = 0;
 
+  var playMode = 'bots'; // 'bots' | 'online'
+  var includeBotsOnline = true;
+  var wsConnected = false;
+  var selfOnlineUserId = null;
+  var remoteSnakes = {}; // userId -> { userId, nick, score, radius, angle, colors, shielded, pts }
+
+  function setPlayMode(next) {
+    playMode = next === 'online' ? 'online' : 'bots';
+    if (modeBotsBtn) modeBotsBtn.classList.toggle('active', playMode === 'bots');
+    if (modeOnlineBtn) modeOnlineBtn.classList.toggle('active', playMode === 'online');
+    if (includeBotsWrap) includeBotsWrap.classList.toggle('hidden', playMode !== 'online');
+  }
+  if (modeBotsBtn) modeBotsBtn.addEventListener('click', function () { setPlayMode('bots'); });
+  if (modeOnlineBtn) modeOnlineBtn.addEventListener('click', function () {
+    if (!wsConnected) showToast('Connect online in MiloMath first—or play Solo vs Bots!');
+    setPlayMode('online');
+  });
+  if (includeBotsChk) {
+    includeBotsChk.addEventListener('change', function () {
+      includeBotsOnline = Boolean(includeBotsChk.checked);
+    });
+  }
+
+  function activeBotTargetCount() {
+    if (playMode !== 'online') return BOT_COUNT;
+    if (!includeBotsOnline) return 0;
+    return Math.max(0, 10 - Object.keys(remoteSnakes).length);
+  }
+
+  function sampleSnakePts(pts) {
+    if (!pts || !pts.length) return [];
+    var out = [];
+    var step = Math.max(1, Math.ceil(pts.length / 36));
+    for (var i = 0; i < pts.length && out.length < 38; i += step) {
+      out.push({ x: Math.round(pts[i].x), y: Math.round(pts[i].y) });
+    }
+    return out;
+  }
+
+  function syncMySlitherState() {
+    if (playMode !== 'online' || !wsConnected || !human || !window.MiloBridge || !window.MiloBridge.sendArenaState) {
+      return;
+    }
+    window.MiloBridge.sendArenaState(
+      'slither_io',
+      {
+        pts: sampleSnakePts(human.pts),
+        radius: human.radius,
+        angle: human.angle,
+        colors: human.colors,
+        shielded: Date.now() < human.shieldUntil,
+      },
+      Math.floor(human.score),
+      includeBotsOnline
+    );
+  }
+
   function randPos(maxR) {
     var a = Math.random() * Math.PI * 2;
     var r = Math.sqrt(Math.random()) * maxR;
@@ -147,12 +210,19 @@
 
   function initArena(keepName) {
     var name = keepName && human ? human.name : (nickInput.value || '').trim().slice(0, 14) || 'MiloViper';
+    if (playMode === 'online' && !wsConnected) {
+      playMode = 'bots';
+      showToast('Server offline — switched to Solo vs Bots!');
+    }
+    includeBotsOnline = includeBotsChk ? Boolean(includeBotsChk.checked) : true;
     snakes = [];
     foods = [];
+    remoteSnakes = {};
     for (var f = 0; f < FOOD_TARGET; f++) spawnFood();
     human = createSnake(name, false, 25, true);
     snakes.push(human);
-    for (var b = 0; b < BOT_COUNT; b++) {
+    var botTarget = activeBotTargetCount();
+    for (var b = 0; b < botTarget; b++) {
       snakes.push(createSnake(BOT_NAMES[b % BOT_NAMES.length], true, 25 + Math.floor(Math.random() * 65), false));
     }
     camX = human.pts[0].x;
@@ -163,8 +233,27 @@
     miloPaused = false;
     miloMathOpen = false;
     deathOverlay.classList.add('hidden');
+    if (playMode === 'online' && window.MiloBridge && window.MiloBridge.joinArena) {
+      window.MiloBridge.joinArena('slither_io', {
+        nick: name,
+        hue: 195,
+        includeBots: includeBotsOnline,
+        state: {
+          pts: sampleSnakePts(human.pts),
+          radius: human.radius,
+          angle: human.angle,
+          colors: human.colors,
+          shielded: true,
+        },
+      });
+    } else if (window.MiloBridge && window.MiloBridge.leaveArena) {
+      window.MiloBridge.leaveArena('slither_io');
+    }
+    if (hudModeEl) {
+      hudModeEl.textContent = playMode === 'online' ? (includeBotsOnline ? 'Online + Bots' : 'Online PvP') : 'Solo Bots';
+    }
     if (window.MiloBridge) window.MiloBridge.reportScore(peakScore);
-    showToast('Steer with mouse/touch • Hold Space or Click to Boost!');
+    showToast(playMode === 'online' ? 'Live Online Slither! Hold Space to Boost!' : 'Steer with mouse/touch • Hold Space or Click to Boost!');
   }
 
   function normAngle(a) {
@@ -345,17 +434,51 @@
       }
     }
 
+    // Human head vs remote live snake body collisions (Online mode)
+    if (playMode === 'online' && human && now >= human.shieldUntil) {
+      var myHd = human.pts[0];
+      var hitRemote = false;
+      for (var rk in remoteSnakes) {
+        if (hitRemote) break;
+        var rs = remoteSnakes[rk];
+        if (!rs || !rs.pts || !rs.pts.length) continue;
+        for (var rpIdx = 0; rpIdx < rs.pts.length; rpIdx++) {
+          var rseg = rs.pts[rpIdx];
+          if (Math.hypot(myHd.x - rseg.x, myHd.y - rseg.y) < human.radius * 0.72 + (rs.radius || 12) * 0.72) {
+            if (window.MiloBridge && window.MiloBridge.sendArenaEvent) {
+              window.MiloBridge.sendArenaEvent('slither_io', {
+                kind: 'eliminated_by',
+                targetUserId: rs.userId,
+                label: String(Math.floor(human.score)),
+              });
+            }
+            killSnake(human);
+            hitRemote = true;
+            break;
+          }
+        }
+      }
+    }
+
     while (foods.length < FOOD_TARGET) spawnFood();
+    var botTarget = activeBotTargetCount();
     var botCnt = snakes.filter(function (s) { return s.isBot; }).length;
-    while (botCnt < BOT_COUNT) {
+    while (botCnt < botTarget) {
       snakes.push(createSnake(BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)], true, 30, false));
       botCnt += 1;
+    }
+    while (botCnt > botTarget) {
+      var idxBot = snakes.findIndex(function (s) { return s.isBot; });
+      if (idxBot === -1) break;
+      snakes.splice(idxBot, 1);
+      botCnt -= 1;
     }
 
     if (human) {
       var cur = Math.floor(human.score);
       if (cur > peakScore) peakScore = cur;
       if (window.MiloBridge) window.MiloBridge.reportScore(peakScore);
+      syncMySlitherState();
     }
   }
 
@@ -453,6 +576,36 @@
       ctx.fillText(sn.name, hd.x, hd.y - sn.radius - 8);
     }
 
+    // Remote live player snakes (Online mode)
+    if (playMode === 'online') {
+      for (var rdk in remoteSnakes) {
+        var rsn = remoteSnakes[rdk];
+        if (!rsn || !rsn.pts || !rsn.pts.length) continue;
+        var rcols = Array.isArray(rsn.colors) && rsn.colors.length >= 2 ? rsn.colors : ['#a855f7', '#ec4899'];
+        var rrad = rsn.radius || 12;
+        for (var rp = rsn.pts.length - 1; rp >= 0; rp--) {
+          var rpt = rsn.pts[rp];
+          if (Math.abs(rpt.x - camX) > hw + 40 || Math.abs(rpt.y - camY) > hh + 40) continue;
+          ctx.fillStyle = rp % 2 === 0 ? rcols[1] : rcols[0];
+          ctx.beginPath();
+          ctx.arc(rpt.x, rpt.y, rrad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        var rhd = rsn.pts[0];
+        if (rsn.shielded) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(rhd.x, rhd.y, rrad + 7, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#6ee7b7';
+        ctx.font = 'bold 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('🌐 ' + (rsn.nick || 'Player'), rhd.x, rhd.y - rrad - 8);
+      }
+    }
+
     ctx.restore();
 
     if (frameTick % 10 === 0) {
@@ -462,10 +615,21 @@
       hudShieldEl.textContent = sSec > 0 ? sSec + 's' : 'OFF';
     }
     if (frameTick % 24 === 0) {
-      var sorted = snakes.slice().sort(function (a, b) { return b.score - a.score; });
+      var combined = [];
+      for (var sIdx = 0; sIdx < snakes.length; sIdx++) {
+        combined.push({ name: snakes[sIdx].name, score: snakes[sIdx].score, isMe: snakes[sIdx] === human });
+      }
+      if (playMode === 'online') {
+        for (var rlk in remoteSnakes) {
+          var rls = remoteSnakes[rlk];
+          if (!rls) continue;
+          combined.push({ name: '🌐 ' + (rls.nick || 'Player'), score: rls.score || 25, isMe: false });
+        }
+      }
+      var sorted = combined.sort(function (a, b) { return b.score - a.score; });
       var out = '';
       for (var r = 0; r < Math.min(8, sorted.length); r++) {
-        var isMe = sorted[r] === human;
+        var isMe = sorted[r].isMe;
         out +=
           '<div class="lb-row' +
           (isMe ? ' me' : '') +
@@ -538,6 +702,51 @@
     window.MiloBridge.onPauseChange(function (p) {
       miloPaused = Boolean(p);
     });
+    if (window.MiloBridge.onArenaMessage) {
+      window.MiloBridge.onArenaMessage(function (ev) {
+        if (!ev) return;
+        if (ev.type === 'ws_status') {
+          wsConnected = ev.status === 'connected';
+          selfOnlineUserId = ev.selfUserId || selfOnlineUserId;
+          if (nickInput && ev.displayName && (!nickInput.value || nickInput.value === 'MiloViper')) {
+            nickInput.value = String(ev.displayName).slice(0, 14);
+          }
+          if (netStatusPill) {
+            netStatusPill.textContent = wsConnected
+              ? '🟢 Online Multiplayer Ready (or play Solo vs Bots)'
+              : '🟡 Solo Bots Ready (Connect online for Live PvP)';
+            netStatusPill.classList.toggle('online', wsConnected);
+          }
+        } else if (ev.type === 'arena:joined') {
+          selfOnlineUserId = ev.selfUserId || selfOnlineUserId;
+        } else if (ev.type === 'arena:snapshot' && Array.isArray(ev.players)) {
+          var nextSnakes = {};
+          for (var i = 0; i < ev.players.length; i++) {
+            var p = ev.players[i];
+            if (!p || p.userId === selfOnlineUserId) continue;
+            var st = p.state || {};
+            var srcPts = Array.isArray(st.pts) ? st.pts : [];
+            if (!srcPts.length) continue;
+            nextSnakes[p.userId] = {
+              userId: p.userId,
+              nick: p.nick || p.displayName || 'Player',
+              score: Number(p.score) || Number(st.score) || 25,
+              radius: Number(st.radius) || 12,
+              angle: Number(st.angle) || 0,
+              colors: Array.isArray(st.colors) ? st.colors : ['#a855f7', '#ec4899'],
+              shielded: Boolean(st.shielded),
+              pts: srcPts,
+            };
+          }
+          remoteSnakes = nextSnakes;
+        } else if (ev.type === 'arena:event' && ev.kind === 'eliminated_by' && human) {
+          var bonusPts = Math.max(15, Math.min(80, Math.round((Number(ev.label) || 25) * 0.4)));
+          human.score += bonusPts;
+          playPop(520, 920, 0.22);
+          showToast('KO! ' + (ev.fromName || 'Rival') + ' crashed into you (+' + bonusPts + ')!');
+        }
+      });
+    }
     window.MiloBridge.onPowerupTrigger(function (action) {
       if (!started || miloPaused || miloMathOpen || gameOver || !human) return;
       function grantGrowth(amt) {

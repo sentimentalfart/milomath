@@ -42,6 +42,12 @@
   var hudCellsEl = document.getElementById('hudCells');
   var hudBestEl = document.getElementById('hudBest');
   var hudShieldEl = document.getElementById('hudShield');
+  var hudModeEl = document.getElementById('hudMode');
+  var netStatusPill = document.getElementById('netStatusPill');
+  var modeBotsBtn = document.getElementById('modeBotsBtn');
+  var modeOnlineBtn = document.getElementById('modeOnlineBtn');
+  var includeBotsWrap = document.getElementById('includeBotsWrap');
+  var includeBotsChk = document.getElementById('includeBotsChk');
   var themeBtn = document.getElementById('themeBtn');
   var sfxBtn = document.getElementById('sfxBtn');
   var minimapCvs = document.getElementById('minimapCvs');
@@ -89,6 +95,66 @@
   var gameOver = false;
   var peakMass = config.defaultPlayerMass;
   var miloRevives = 0;
+
+  var playMode = 'bots'; // 'bots' | 'online'
+  var includeBotsOnline = true;
+  var wsConnected = false;
+  var selfOnlineUserId = null;
+  var remotePlayers = {}; // userId -> { userId, nick, hue, score, cells, shielded, updatedAt }
+  var remoteCooldownAt = {}; // userId -> timestamp to avoid double absorb events
+
+  function setPlayMode(next) {
+    playMode = next === 'online' ? 'online' : 'bots';
+    if (modeBotsBtn) modeBotsBtn.classList.toggle('active', playMode === 'bots');
+    if (modeOnlineBtn) modeOnlineBtn.classList.toggle('active', playMode === 'online');
+    if (includeBotsWrap) includeBotsWrap.classList.toggle('hidden', playMode !== 'online');
+  }
+  if (modeBotsBtn) modeBotsBtn.addEventListener('click', function () { setPlayMode('bots'); });
+  if (modeOnlineBtn) modeOnlineBtn.addEventListener('click', function () {
+    if (!wsConnected) {
+      showToast('Connect online in MiloMath first—or play Solo vs Bots!');
+    }
+    setPlayMode('online');
+  });
+  if (includeBotsChk) {
+    includeBotsChk.addEventListener('change', function () {
+      includeBotsOnline = Boolean(includeBotsChk.checked);
+    });
+  }
+
+  function activeBotTargetCount() {
+    if (playMode !== 'online') return BOT_COUNT;
+    if (!includeBotsOnline) return 0;
+    var remoteCount = Object.keys(remotePlayers).length;
+    return Math.max(0, 12 - remoteCount);
+  }
+
+  function syncMyArenaState() {
+    if (playMode !== 'online' || !wsConnected || !window.MiloBridge || !window.MiloBridge.sendArenaState) {
+      return;
+    }
+    if (!humanPlayer || !humanPlayer.cells || !humanPlayer.cells.length) return;
+    var payloadCells = [];
+    for (var i = 0; i < Math.min(16, humanPlayer.cells.length); i++) {
+      var cl = humanPlayer.cells[i];
+      payloadCells.push({
+        x: Math.round(cl.x),
+        y: Math.round(cl.y),
+        mass: Math.round(cl.mass),
+        radius: Math.round(cl.radius * 10) / 10,
+      });
+    }
+    window.MiloBridge.sendArenaState(
+      'agar_io',
+      {
+        hue: chosenHue,
+        shielded: Boolean(humanPlayer.miloShieldUntil && Date.now() < humanPlayer.miloShieldUntil),
+        cells: payloadCells,
+      },
+      Math.round(humanPlayer.massTotal),
+      includeBotsOnline
+    );
+  }
 
   var camX = config.gameWidth / 2;
   var camY = config.gameHeight / 2;
@@ -174,10 +240,17 @@
     if (!keepName && nickInput) {
       chosenName = (nickInput.value || '').trim().slice(0, 14) || 'MiloCell';
     }
+    if (playMode === 'online' && !wsConnected) {
+      playMode = 'bots';
+      showToast('Server offline — switched to Solo vs Bots!');
+    }
+    includeBotsOnline = includeBotsChk ? Boolean(includeBotsChk.checked) : true;
     world = new MapMod.Map(config);
     world.food.addNew(config.maxFood);
     world.viruses.addNew(config.maxVirus);
-    for (var i = 0; i < BOT_COUNT; i++) {
+    remotePlayers = {};
+    var botTarget = activeBotTargetCount();
+    for (var i = 0; i < botTarget; i++) {
       spawnBot(i);
     }
     peakMass = config.defaultPlayerMass;
@@ -186,9 +259,30 @@
     miloPaused = false;
     miloMathOpen = false;
     spawnHuman(config.defaultPlayerMass, true);
+    if (playMode === 'online' && window.MiloBridge && window.MiloBridge.joinArena) {
+      window.MiloBridge.joinArena('agar_io', {
+        nick: chosenName,
+        hue: chosenHue,
+        includeBots: includeBotsOnline,
+        state: {
+          hue: chosenHue,
+          shielded: true,
+          cells: [{ x: Math.round(humanPlayer.x), y: Math.round(humanPlayer.y), mass: Math.round(humanPlayer.massTotal), radius: Math.round(humanPlayer.cells[0].radius) }],
+        },
+      });
+    } else if (window.MiloBridge && window.MiloBridge.leaveArena) {
+      window.MiloBridge.leaveArena('agar_io');
+    }
+    if (hudModeEl) {
+      hudModeEl.textContent = playMode === 'online' ? (includeBotsOnline ? 'Online + Bots' : 'Online PvP') : 'Solo Bots';
+    }
     if (window.MiloBridge) window.MiloBridge.reportScore(peakMass);
     if (deathOverlay) deathOverlay.classList.add('hidden');
-    showToast('Eat food & smaller cells! Press Space to Split, W to Eject!');
+    showToast(
+      playMode === 'online'
+        ? 'Live Online Arena active! Space = Split, W = Eject'
+        : 'Eat food & smaller cells! Press Space to Split, W to Eject!'
+    );
   }
 
   function updateBotAI(bot, now) {
@@ -455,14 +549,55 @@
       }
     }
 
-    // Keep bot count populated + balance food & viruses
-    var activeBots = 0;
+    // Keep bot count populated + balance food & viruses (adapts to Online+Bots vs Solo Bots)
+    var botTarget = activeBotTargetCount();
+    var botIndices = [];
     for (var b = 0; b < world.players.data.length; b++) {
-      if (world.players.data[b].isBot) activeBots += 1;
+      if (world.players.data[b].isBot) botIndices.push(world.players.data[b].id);
     }
-    while (activeBots < BOT_COUNT) {
-      spawnBot(Math.floor(Math.random() * BOT_NAMES.length) + activeBots);
-      activeBots += 1;
+    while (botIndices.length < botTarget) {
+      var nb = spawnBot(Math.floor(Math.random() * BOT_NAMES.length) + botIndices.length);
+      botIndices.push(nb.id);
+    }
+    while (botIndices.length > botTarget) {
+      var remId = botIndices.pop();
+      world.players.removePlayerByID(remId);
+    }
+
+    // Remote real player PvP cell collisions (Online mode)
+    if (playMode === 'online' && humanPlayer && humanPlayer.cells.length > 0) {
+      var humanProtected = Boolean(humanPlayer.miloShieldUntil && now < humanPlayer.miloShieldUntil);
+      if (!humanProtected) {
+        for (var ruid in remotePlayers) {
+          var rp = remotePlayers[ruid];
+          if (!rp || rp.shielded || !rp.cells || !rp.cells.length) continue;
+          if (remoteCooldownAt[ruid] && now < remoteCooldownAt[ruid]) continue;
+          for (var hc = 0; hc < humanPlayer.cells.length; hc++) {
+            var myCell = humanPlayer.cells[hc];
+            for (var rc = rp.cells.length - 1; rc >= 0; rc--) {
+              var remoteCell = rp.cells[rc];
+              var dist = Math.hypot(myCell.x - remoteCell.x, myCell.y - remoteCell.y);
+              if (myCell.mass > remoteCell.mass * 1.15 && dist < myCell.radius - remoteCell.radius * 0.35) {
+                remoteCooldownAt[ruid] = now + 900;
+                humanPlayer.changeCellMass(hc, remoteCell.mass);
+                rp.cells.splice(rc, 1);
+                playTone(460, 880, 0.16, 'triangle', 0.1);
+                showToast('ABSORBED ' + (rp.nick || 'Player') + ' (+' + Math.round(remoteCell.mass) + ')!');
+                if (window.MiloBridge && window.MiloBridge.sendArenaEvent) {
+                  window.MiloBridge.sendArenaEvent('agar_io', {
+                    kind: 'ate_cell',
+                    targetUserId: rp.userId,
+                    cellIndex: rc,
+                    massGained: Math.round(remoteCell.mass),
+                  });
+                }
+                break;
+              }
+            }
+          }
+        }
+      }
+      syncMyArenaState();
     }
 
     if (now - lastDecayTime > 1000) {
@@ -569,6 +704,18 @@
         topPlayerId = world.players.data[ti].id;
       }
     }
+    if (playMode === 'online') {
+      for (var rkey in remotePlayers) {
+        var rpl = remotePlayers[rkey];
+        if (!rpl || !rpl.cells) continue;
+        var rTotal = 0;
+        for (var rci = 0; rci < rpl.cells.length; rci++) rTotal += rpl.cells[rci].mass || 0;
+        if (rTotal > topPlayerMass) {
+          topPlayerMass = rTotal;
+          topPlayerId = 'remote_' + rpl.userId;
+        }
+      }
+    }
     var crownTarget = null;
     var cellsToDraw = [];
     for (var pi = 0; pi < world.players.data.length; pi++) {
@@ -595,6 +742,38 @@
           crownTarget = scObj;
         }
         cellsToDraw.push(scObj);
+      }
+    }
+    if (playMode === 'online') {
+      for (var rdk in remotePlayers) {
+        var rd = remotePlayers[rdk];
+        if (!rd || !rd.cells || !rd.cells.length) continue;
+        var rhue = rd.hue || 195;
+        var rfill = 'hsl(' + rhue + ', 100%, 50%)';
+        var rborder = '#38bdf8';
+        for (var rdi = 0; rdi < rd.cells.length; rdi++) {
+          var rcObj = rd.cells[rdi];
+          rcObj.x += (rcObj.tx - rcObj.x) * 0.35;
+          rcObj.y += (rcObj.ty - rcObj.y) * 0.35;
+          if (Math.abs(rcObj.x - camX) > halfW + rcObj.radius || Math.abs(rcObj.y - camY) > halfH + rcObj.radius) {
+            continue;
+          }
+          var rSc = {
+            color: rfill,
+            borderColor: rborder,
+            mass: rcObj.mass,
+            name: '🌐 ' + (rd.nick || 'Player'),
+            radius: rcObj.radius,
+            x: rcObj.x - camX + w / 2,
+            y: rcObj.y - camY + h / 2,
+            shielded: Boolean(rd.shielded),
+            isLeader: 'remote_' + rd.userId === topPlayerId,
+          };
+          if (rSc.isLeader && (!crownTarget || rSc.mass > crownTarget.mass)) {
+            crownTarget = rSc;
+          }
+          cellsToDraw.push(rSc);
+        }
       }
     }
     cellsToDraw.sort(function (a, b) {
@@ -687,6 +866,16 @@
         mmCtx.arc((plm.x / config.gameWidth) * mw, (plm.y / config.gameHeight) * mw, isMeMm ? 3.5 : isKing ? 3 : 2, 0, Math.PI * 2);
         mmCtx.fill();
       }
+      if (playMode === 'online') {
+        for (var mrk in remotePlayers) {
+          var mr = remotePlayers[mrk];
+          if (!mr || !mr.cells || !mr.cells.length) continue;
+          mmCtx.fillStyle = '#34d399';
+          mmCtx.beginPath();
+          mmCtx.arc((mr.cells[0].x / config.gameWidth) * mw, (mr.cells[0].y / config.gameHeight) * mw, 3.5, 0, Math.PI * 2);
+          mmCtx.fill();
+        }
+      }
     }
     if (humanPlayer) {
       var mass = Math.round(humanPlayer.massTotal);
@@ -702,14 +891,33 @@
     if (hudBestEl) hudBestEl.textContent = String(peakMass);
 
     if (lbListEl && world && hudTick % 18 === 0) {
-      var sorted = world.players.data.slice().sort(function (a, b) {
+      var combined = [];
+      for (var li = 0; li < world.players.data.length; li++) {
+        var lp = world.players.data[li];
+        combined.push({ id: lp.id, name: lp.name || 'Cell', massTotal: lp.massTotal, isMe: lp.id === humanId });
+      }
+      if (playMode === 'online') {
+        for (var lrk in remotePlayers) {
+          var lr = remotePlayers[lrk];
+          if (!lr || !lr.cells) continue;
+          var lrMass = 0;
+          for (var lci = 0; lci < lr.cells.length; lci++) lrMass += lr.cells[lci].mass || 0;
+          combined.push({
+            id: 'remote_' + lr.userId,
+            name: '🌐 ' + (lr.nick || 'Player'),
+            massTotal: lrMass || lr.score || 18,
+            isMe: false,
+          });
+        }
+      }
+      var sorted = combined.sort(function (a, b) {
         return b.massTotal - a.massTotal;
       });
       var html = '';
       var maxRows = Math.min(8, sorted.length);
       for (var i = 0; i < maxRows; i++) {
         var entry = sorted[i];
-        var isMe = entry.id === humanId;
+        var isMe = entry.isMe;
         html +=
           '<div class="lb-row' +
           (isMe ? ' me' : '') +
@@ -882,6 +1090,71 @@
     window.MiloBridge.onPauseChange(function (paused) {
       miloPaused = Boolean(paused);
     });
+    if (window.MiloBridge.onArenaMessage) {
+      window.MiloBridge.onArenaMessage(function (ev) {
+        if (!ev) return;
+        if (ev.type === 'ws_status') {
+          wsConnected = ev.status === 'connected';
+          selfOnlineUserId = ev.selfUserId || selfOnlineUserId;
+          if (nickInput && ev.displayName && (!nickInput.value || nickInput.value === 'MiloCell')) {
+            nickInput.value = String(ev.displayName).slice(0, 14);
+          }
+          if (netStatusPill) {
+            netStatusPill.textContent = wsConnected
+              ? '🟢 Online Multiplayer Ready (or play Solo vs Bots)'
+              : '🟡 Solo Bots Ready (Connect online for Live PvP)';
+            netStatusPill.classList.toggle('online', wsConnected);
+          }
+        } else if (ev.type === 'arena:joined') {
+          selfOnlineUserId = ev.selfUserId || selfOnlineUserId;
+        } else if (ev.type === 'arena:snapshot' && Array.isArray(ev.players)) {
+          var nextMap = {};
+          for (var i = 0; i < ev.players.length; i++) {
+            var p = ev.players[i];
+            if (!p || p.userId === selfOnlineUserId) continue;
+            var prev = remotePlayers[p.userId];
+            var st = p.state || {};
+            var srcCells = Array.isArray(st.cells) ? st.cells : [];
+            var mappedCells = [];
+            for (var c = 0; c < srcCells.length; c++) {
+              var sc = srcCells[c];
+              var oldCell = prev && prev.cells && prev.cells[c];
+              mappedCells.push({
+                x: oldCell ? oldCell.x : Number(sc.x) || 0,
+                y: oldCell ? oldCell.y : Number(sc.y) || 0,
+                tx: Number(sc.x) || 0,
+                ty: Number(sc.y) || 0,
+                mass: Number(sc.mass) || 18,
+                radius: Number(sc.radius) || 20,
+              });
+            }
+            nextMap[p.userId] = {
+              userId: p.userId,
+              nick: p.nick || p.displayName || 'Player',
+              hue: Number(st.hue) || Number(p.hue) || 195,
+              score: Number(p.score) || 18,
+              shielded: Boolean(st.shielded),
+              cells: mappedCells,
+            };
+          }
+          remotePlayers = nextMap;
+        } else if (ev.type === 'arena:event' && ev.kind === 'ate_cell' && humanPlayer && !gameOver) {
+          var nowMs = Date.now();
+          if (humanPlayer.miloShieldUntil && nowMs < humanPlayer.miloShieldUntil) return;
+          var targetIdx = Math.min(humanPlayer.cells.length - 1, Math.max(0, Number(ev.cellIndex) || 0));
+          if (humanPlayer.cells.length > 0) {
+            playTone(190, 65, 0.24, 'sawtooth', 0.1);
+            showToast((ev.fromName || 'A rival') + ' absorbed your cell!');
+            var becameEmpty = humanPlayer.removeCell(targetIdx);
+            if (becameEmpty) {
+              world.players.removePlayerByID(humanId);
+              humanPlayer = null;
+              handlePlayerDeathModal();
+            }
+          }
+        }
+      });
+    }
     window.MiloBridge.onPowerupTrigger(function (action) {
       if (!started || miloPaused || miloMathOpen || gameOver || !humanPlayer) return;
       if (action === 'instant_powerup') {

@@ -1080,17 +1080,39 @@ export function DeepReefGame({
 
               {/* Waiting Lobby Start Button */}
               {activePuffer?.status === 'waiting' && (
-                <div className="rounded-2xl bg-slate-900/80 p-4 text-center space-y-2">
+                <div className="space-y-3 rounded-2xl bg-slate-900/80 p-4 text-center">
                   <p className="text-xs text-cyan-200">
-                    Share code <strong>{activePuffer.code}</strong> with friends!
+                    Share code <strong>{activePuffer.code}</strong> with friends, or launch right
+                    now with AI Reef Bots!
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => realtime.send({ type: 'puffer:start', code: activePuffer.code })}
-                    className="milo-tactile-btn inline-flex items-center gap-2 rounded-2xl border-b-4 border-[#059669] bg-[#10B981] px-5 py-2.5 text-xs font-extrabold text-white"
-                  >
-                    <Play className="h-4 w-4 fill-current" /> Start Puffer Party!
-                  </button>
+                  <div className="flex flex-wrap justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        realtime.send({
+                          type: 'puffer:start',
+                          code: activePuffer.code,
+                          withBots: true,
+                        })
+                      }
+                      className="milo-tactile-btn inline-flex items-center gap-2 rounded-2xl border-b-4 border-[#0284C7] bg-[#0EA5E9] px-5 py-2.5 text-xs font-extrabold text-white"
+                    >
+                      <Play className="h-4 w-4 fill-current" /> Start Online + Reef Bots
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        realtime.send({
+                          type: 'puffer:start',
+                          code: activePuffer.code,
+                          withBots: false,
+                        })
+                      }
+                      className="milo-tactile-btn inline-flex items-center gap-2 rounded-2xl border-b-4 border-[#059669] bg-[#10B981] px-5 py-2.5 text-xs font-extrabold text-white"
+                    >
+                      <Play className="h-4 w-4 fill-current" /> Start Pure Online
+                    </button>
+                  </div>
                 </div>
               )}
 

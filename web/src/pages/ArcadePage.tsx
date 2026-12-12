@@ -1,12 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Crown, Dices, Gamepad2, Gem, Search, Trophy, Waves, Wifi, WifiOff, X } from 'lucide-react';
+import {
+  Crown,
+  Dices,
+  Flame,
+  Gamepad2,
+  Gem,
+  Globe,
+  Search,
+  Sparkles,
+  Trophy,
+  Waves,
+  Wifi,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import {
   ARCADE_CATALOG,
+  DEFAULT_TRENDING_ORDER,
   TOTAL_ARCADE_GAMES,
   getCatalogEntry,
   getFeaturedLeaderboardIds,
   type ArcadeCatalogEntry,
   type ArcadeCategory,
+  type ArcadeSortMode,
 } from '../engine/arcadeCatalog';
 import { fetchArcadeOverview, fetchGameLeaderboard, submitArcadeScore } from '../engine/apiClient';
 import type { MiloRealtimeClient, WsConnectionStatus } from '../engine/realtimeClient';
@@ -17,6 +33,7 @@ import type {
   MathQuestion,
   UserProgressSnapshot,
 } from '../types/models';
+import { GameFinderQuizModal } from '../components/GameFinderQuizModal';
 import { DeepReefGame } from '../components/games/DeepReefGame';
 import { MathChess } from '../components/games/MathChess';
 import { OpenSourceGameHost } from '../components/games/OpenSourceGameHost';
@@ -88,7 +105,9 @@ export function ArcadePage({
 }) {
   const [activeMode, setActiveMode] = useState<ActiveGameMode>(initialMode);
   const [category, setCategory] = useState<ArcadeCategory>('all');
+  const [sortMode, setSortMode] = useState<ArcadeSortMode>('trending');
   const [searchQuery, setSearchQuery] = useState('');
+  const [showQuizModal, setShowQuizModal] = useState(false);
   const [overview, setOverview] = useState<ArcadeOverview | null>(null);
   const [leaderboards, setLeaderboards] = useState<Record<string, GameLeaderboardEntry[]>>({});
 
@@ -98,7 +117,7 @@ export function ArcadePage({
       .then((ov) => setOverview(ov))
       .catch(() => {});
 
-    // Fetch only the top 6 featured leaderboards on hub mount to avoid rate-limit bursts
+    // Fetch only top 6 featured leaderboards on hub mount to avoid rate-limit bursts
     const ids = getFeaturedLeaderboardIds();
     for (const id of ids) {
       fetchGameLeaderboard(authToken, id)
@@ -143,9 +162,68 @@ export function ArcadePage({
     [authToken, onLocalReward, onSyncServerProgress]
   );
 
+  const liveCounts = useMemo(() => overview?.liveArenaCounts ?? {}, [overview]);
+
+  const trendingScoreMap = useMemo(() => {
+    const map = new Map<string, number>();
+    DEFAULT_TRENDING_ORDER.forEach((id, idx) => {
+      map.set(id, (DEFAULT_TRENDING_ORDER.length - idx) * 10);
+    });
+    for (const stat of overview?.trendingGames ?? []) {
+      const prev = map.get(stat.gameId) ?? 0;
+      map.set(stat.gameId, prev + stat.livePlayers * 40 + stat.players * 8 + stat.totalRuns * 2);
+    }
+    return map;
+  }, [overview]);
+
+  const trendingShowcase = useMemo(() => {
+    const orderedIds: string[] = [];
+    const pushUnique = (id: string) => {
+      if (!orderedIds.includes(id)) orderedIds.push(id);
+    };
+    for (const stat of overview?.trendingGames ?? []) {
+      const normalized = stat.gameId === 'deep_reef_daily' ? 'deep_reef' : stat.gameId;
+      pushUnique(normalized);
+    }
+    for (const id of DEFAULT_TRENDING_ORDER) {
+      pushUnique(id);
+    }
+    return orderedIds.slice(0, 6).map((id) => {
+      if (id === 'deep_reef') {
+        return {
+          id,
+          title: 'Deep Reef Trivia',
+          emoji: '🐡',
+          badge: 'ONLINE + BOTS',
+          live: liveCounts['deep_reef_daily'] ?? overview?.pufferRooms?.length ?? 0,
+        };
+      }
+      if (id === 'math_chess') {
+        return {
+          id,
+          title: 'Online Math Chess',
+          emoji: '♟️',
+          badge: 'ONLINE + BOT',
+          live: overview?.chessRooms?.length ?? 0,
+        };
+      }
+      const cat = getCatalogEntry(id);
+      return {
+        id,
+        title: cat?.title ?? id,
+        emoji: cat?.emoji ?? '🎮',
+        badge: cat?.hasBots ? 'ONLINE + BOTS' : cat?.isNew ? 'NEW' : 'HOT',
+        live: liveCounts[id] ?? 0,
+      };
+    });
+  }, [overview, liveCounts]);
+
   const categoryCounts = useMemo(() => {
     const counts: Record<ArcadeCategory, number> = {
       all: TOTAL_ARCADE_GAMES,
+      trending: DEFAULT_TRENDING_ORDER.length,
+      new_releases: ARCADE_CATALOG.filter((g) => g.isNew).length,
+      online_bots: 2 + ARCADE_CATALOG.filter((g) => g.hasBots).length,
       featured: 2 + ARCADE_CATALOG.filter((g) => g.featured).length,
       io_action: 0,
       arcade_classics: 0,
@@ -172,21 +250,42 @@ export function ArcadePage({
   );
 
   const showDeepReef =
-    (category === 'all' || category === 'featured' || category === 'multiplayer') &&
+    (category === 'all' ||
+      category === 'featured' ||
+      category === 'multiplayer' ||
+      category === 'trending' ||
+      category === 'online_bots') &&
     matchesSearch([
       'Deep Reef Trivia',
-      'Daily Dive Puffer Party ocean fish multiplayer quiz trivia',
+      'Daily Dive Puffer Party ocean fish multiplayer bots quiz trivia online',
     ]);
 
   const showMathChess =
-    (category === 'all' || category === 'featured' || category === 'multiplayer') &&
-    matchesSearch(['Online Math Chess', 'chess friends multiplayer bot tactics equations']);
+    (category === 'all' ||
+      category === 'featured' ||
+      category === 'multiplayer' ||
+      category === 'trending' ||
+      category === 'online_bots') &&
+    matchesSearch([
+      'Online Math Chess',
+      'chess friends multiplayer milo bot tactics equations bots online',
+    ]);
 
   const filteredGames = useMemo(() => {
     if (category === 'multiplayer') return [];
-    return ARCADE_CATALOG.filter((game) => {
+    const list = ARCADE_CATALOG.filter((game) => {
       if (category === 'featured' && !game.featured) return false;
-      if (category !== 'all' && category !== 'featured' && game.category !== category) {
+      if (category === 'new_releases' && !game.isNew) return false;
+      if (category === 'online_bots' && !game.hasBots) return false;
+      if (category === 'trending' && (trendingScoreMap.get(game.id) ?? 0) <= 0) return false;
+      if (
+        category !== 'all' &&
+        category !== 'featured' &&
+        category !== 'new_releases' &&
+        category !== 'online_bots' &&
+        category !== 'trending' &&
+        game.category !== category
+      ) {
         return false;
       }
       if (!normalizedQuery) return true;
@@ -198,7 +297,26 @@ export function ArcadePage({
         game.keywords.some((kw) => kw.toLowerCase().includes(normalizedQuery))
       );
     });
-  }, [category, normalizedQuery]);
+
+    return [...list].sort((a, b) => {
+      if (sortMode === 'alpha') {
+        return a.title.localeCompare(b.title);
+      }
+      if (sortMode === 'newest') {
+        const an = a.isNew ? 1 : 0;
+        const bn = b.isNew ? 1 : 0;
+        if (bn !== an) return bn - an;
+      }
+      if (sortMode === 'multiplayer_first') {
+        const am = a.hasBots ? 1 : 0;
+        const bm = b.hasBots ? 1 : 0;
+        if (bm !== am) return bm - am;
+      }
+      const tsDiff = (trendingScoreMap.get(b.id) ?? 0) - (trendingScoreMap.get(a.id) ?? 0);
+      if (tsDiff !== 0) return tsDiff;
+      return a.title.localeCompare(b.title);
+    });
+  }, [category, normalizedQuery, sortMode, trendingScoreMap]);
 
   const handleLaunchRandom = () => {
     const pool = filteredGames.length > 0 ? filteredGames : ARCADE_CATALOG;
@@ -273,6 +391,12 @@ export function ArcadePage({
         userGems={progress.gems}
         leaderboard={leaderboards[activeCatalogGame.id] ?? []}
         authToken={authToken}
+        realtime={realtime}
+        wsStatus={wsStatus}
+        currentUserId={currentUserId}
+        displayName={progress.displayName}
+        hasBots={activeCatalogGame.hasBots}
+        multiplayerMode={activeCatalogGame.multiplayerMode}
         onLeaderboardUpdate={handleLeaderboardUpdate}
         onSpendGems={onSpendGems}
         onCreditRewards={(res) => handleArcadeReward({ gameId: activeCatalogGame.id, ...res })}
@@ -283,6 +407,9 @@ export function ArcadePage({
 
   const filterTabs: [ArcadeCategory, string][] = [
     ['all', `All (${categoryCounts.all})`],
+    ['trending', `🔥 Trending (${categoryCounts.trending})`],
+    ['new_releases', `✨ New (${categoryCounts.new_releases})`],
+    ['online_bots', `🌐 Online + Bots (${categoryCounts.online_bots})`],
     ['featured', `Featured (${categoryCounts.featured})`],
     ['io_action', `IO & Action (${categoryCounts.io_action})`],
     ['arcade_classics', `Arcade Classics (${categoryCounts.arcade_classics})`],
@@ -297,6 +424,13 @@ export function ArcadePage({
 
   return (
     <div className="space-y-5">
+      {showQuizModal && (
+        <GameFinderQuizModal
+          onClose={() => setShowQuizModal(false)}
+          onSelectGame={(id) => setActiveMode(id)}
+        />
+      )}
+
       {/* Studio Banner */}
       <div className="milo-card flex flex-wrap items-center justify-between gap-4 rounded-3xl border-[#38BDF8]/40 p-5 sm:p-6">
         <div>
@@ -309,12 +443,19 @@ export function ArcadePage({
             Real GitHub MIT Classics Modded With Math Power-Ups
           </h1>
           <p className="mt-1 text-xs text-[var(--milo-text-secondary)]">
-            Every game works cleanly on school WiFi &amp; offline, syncs high scores to online
-            leaderboards, rewards XP &amp; Gems, and powers boosts with math!
+            Every bot game supports both Solo vs Bots and Online Multiplayer, works smoothly offline
+            &amp; on school WiFi, and rewards XP &amp; Gems!
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowQuizModal(true)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/60 bg-emerald-500/20 px-4 py-1.5 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/35"
+          >
+            <Sparkles className="h-3.5 w-3.5" /> Find My Game Quiz
+          </button>
           <button
             type="button"
             onClick={handleLaunchRandom}
@@ -345,7 +486,45 @@ export function ArcadePage({
         </div>
       </div>
 
-      {/* Search + Category Filters */}
+      {/* New & Trending Live Strip */}
+      <div className="milo-card space-y-3 rounded-3xl border-amber-400/35 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-amber-300 uppercase">
+            <Flame className="h-4 w-4" /> Trending Now &amp; Live Arenas
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCategory('new_releases')}
+              className="text-[11px] font-extrabold text-sky-300 hover:underline"
+            >
+              View {categoryCounts.new_releases} New Games →
+            </button>
+          </div>
+        </div>
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          {trendingShowcase.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveMode(item.id)}
+              className="flex flex-col justify-between gap-1.5 rounded-2xl border border-slate-700/80 bg-slate-900/85 p-3 text-left transition hover:border-amber-400/60 hover:bg-slate-800/90"
+            >
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-xl" aria-hidden="true">
+                  {item.emoji}
+                </span>
+                <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[9px] font-extrabold text-amber-300">
+                  {item.live > 0 ? `🟢 ${item.live} Live` : item.badge}
+                </span>
+              </div>
+              <div className="truncate text-xs font-extrabold text-slate-100">{item.title}</div>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Search + Sort + Category Filters */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative min-w-[220px] flex-1">
@@ -354,7 +533,7 @@ export function ArcadePage({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={`Search all ${TOTAL_ARCADE_GAMES} games (e.g. Agar, 3D, Sudoku, Pinball, Bridges)...`}
+              placeholder={`Search all ${TOTAL_ARCADE_GAMES} games (e.g. Agar, Slither, Online, Bots, 3D, Sudoku, Pinball)...`}
               className="w-full rounded-2xl border border-slate-700/80 bg-slate-900/85 py-2.5 pr-10 pl-10 text-xs font-semibold text-slate-100 placeholder-slate-400 focus:border-sky-400 focus:outline-none"
             />
             {searchQuery && (
@@ -368,6 +547,19 @@ export function ArcadePage({
               </button>
             )}
           </div>
+
+          <select
+            aria-label="Sort arcade games"
+            value={sortMode}
+            onChange={(e) => setSortMode(e.target.value as ArcadeSortMode)}
+            className="rounded-2xl border border-slate-700/80 bg-slate-900/85 px-3 py-2.5 text-xs font-extrabold text-slate-100 focus:border-sky-400 focus:outline-none"
+          >
+            <option value="trending">Sort: Trending Now</option>
+            <option value="newest">Sort: New Releases First</option>
+            <option value="multiplayer_first">Sort: Online + Bots First</option>
+            <option value="alpha">Sort: A → Z</option>
+          </select>
+
           <span className="text-xs font-bold text-slate-400">
             Showing {visibleTotal} of {TOTAL_ARCADE_GAMES}
           </span>
@@ -397,16 +589,25 @@ export function ArcadePage({
           <p className="text-sm font-bold text-slate-200">
             No games matched &ldquo;{searchQuery}&rdquo;.
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setSearchQuery('');
-              setCategory('all');
-            }}
-            className="mt-3 rounded-xl bg-sky-500 px-4 py-2 text-xs font-extrabold text-slate-950"
-          >
-            Show All {TOTAL_ARCADE_GAMES} Games
-          </button>
+          <div className="mt-3 flex flex-wrap justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setCategory('all');
+              }}
+              className="rounded-xl bg-sky-500 px-4 py-2 text-xs font-extrabold text-slate-950"
+            >
+              Show All {TOTAL_ARCADE_GAMES} Games
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowQuizModal(true)}
+              className="rounded-xl border border-emerald-400/50 bg-emerald-500/20 px-4 py-2 text-xs font-extrabold text-emerald-200"
+            >
+              Take Game Finder Quiz
+            </button>
+          </div>
         </div>
       )}
 
@@ -417,7 +618,7 @@ export function ArcadePage({
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="inline-flex items-center gap-1.5 rounded-full bg-teal-500/20 px-2.5 py-1 text-[10px] font-extrabold text-teal-300">
-                  <Waves className="h-3.5 w-3.5" /> DAILY DIVE • PUFFER PARTY
+                  <Waves className="h-3.5 w-3.5" /> ONLINE + BOTS • PUFFER PARTY
                 </div>
                 {leaderboards['deep_reef_daily']?.[0] && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-extrabold text-amber-300">
@@ -431,7 +632,7 @@ export function ArcadePage({
               </h2>
               <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
                 Find common, uncommon &amp; abyssal answers faster than the pressure gauge, play
-                Puffer Party with friends or bots, and unlock Reef Fish Skins!
+                Online + Reef Bots Puffer Party, and unlock Reef Fish Skins!
               </p>
             </div>
             <button
@@ -447,9 +648,11 @@ export function ArcadePage({
         {showMathChess && (
           <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-emerald-500/50 bg-gradient-to-br from-emerald-950/60 to-transparent p-5">
             <div className="space-y-2">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-extrabold text-emerald-300">
-                <Crown className="h-3.5 w-3.5" /> CHESS.JS • ONLINE (
-                {overview?.chessRooms?.length ?? 0} OPEN)
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-extrabold text-emerald-300">
+                  <Crown className="h-3.5 w-3.5" /> ONLINE + BOT (
+                  {overview?.chessRooms?.length ?? 0} OPEN)
+                </div>
               </div>
               <h2 className="flex items-center gap-2 text-lg font-extrabold">
                 <span>♟️</span> Online Math Chess
@@ -472,6 +675,7 @@ export function ArcadePage({
         {filteredGames.map((game) => {
           const style = CATEGORY_STYLE[game.category];
           const topScore = leaderboards[game.id]?.[0];
+          const liveNum = liveCounts[game.id] ?? 0;
           return (
             <div
               key={game.id}
@@ -479,10 +683,23 @@ export function ArcadePage({
             >
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <div
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-extrabold ${style.badgeCls}`}
-                  >
-                    {game.tag}
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-extrabold ${style.badgeCls}`}
+                    >
+                      {game.tag}
+                    </span>
+                    {game.isNew && (
+                      <span className="rounded-full bg-fuchsia-500/25 px-2 py-0.5 text-[9px] font-extrabold text-fuchsia-300">
+                        NEW
+                      </span>
+                    )}
+                    {game.hasBots && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[9px] font-extrabold text-emerald-300">
+                        <Globe className="h-2.5 w-2.5" />
+                        {liveNum > 0 ? `${liveNum} Live` : 'Online+Bots'}
+                      </span>
+                    )}
                   </div>
                   {topScore && (
                     <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-extrabold text-amber-300">

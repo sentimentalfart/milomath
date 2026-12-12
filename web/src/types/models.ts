@@ -425,6 +425,13 @@ export interface GameLeaderboardEntry {
   totalRuns: number;
 }
 
+export interface TrendingGameStat {
+  gameId: string;
+  players: number;
+  totalRuns: number;
+  livePlayers: number;
+}
+
 export interface ArcadeOverview {
   onlineCount: number;
   boss: BossRaidState;
@@ -433,6 +440,8 @@ export interface ArcadeOverview {
   chessRooms?: ChessRoomSummary[];
   duelRooms?: DuelRoomSummary[];
   pufferRooms?: PufferRoomSummary[];
+  liveArenaCounts?: Record<string, number>;
+  trendingGames?: TrendingGameStat[];
 }
 
 export interface BadgeSpec {

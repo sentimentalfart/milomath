@@ -1261,7 +1261,55 @@ export function createApp({ dbPath } = {}) {
   // Arcade 24/7 & Multiplayer Overview / High Scores
   // --------------------------------------------------------------------------
   app.get('/api/arcade/overview', requireAuth, (_req, res) => {
-    res.json(realtimeHub.getOverview());
+    const overview = realtimeHub.getOverview();
+    const liveCounts = overview.liveArenaCounts || {};
+    const scoreRows = db
+      .prepare(
+        `SELECT game_id AS gameId,
+                COUNT(DISTINCT user_id) AS players,
+                COALESCE(SUM(total_runs), 0) AS totalRuns,
+                MAX(updated_at) AS lastPlayedAt
+         FROM game_scores
+         GROUP BY game_id
+         ORDER BY (COUNT(DISTINCT user_id) * 5 + COALESCE(SUM(total_runs), 0)) DESC, lastPlayedAt DESC
+         LIMIT 24`
+      )
+      .all();
+
+    const byGame = new Map();
+    for (const row of scoreRows) {
+      byGame.set(row.gameId, {
+        gameId: row.gameId,
+        players: Number(row.players) || 0,
+        totalRuns: Number(row.totalRuns) || 0,
+        livePlayers: Number(liveCounts[row.gameId]) || 0,
+      });
+    }
+    for (const [gameId, livePlayers] of Object.entries(liveCounts)) {
+      if (!byGame.has(gameId)) {
+        byGame.set(gameId, {
+          gameId,
+          players: 0,
+          totalRuns: 0,
+          livePlayers: Number(livePlayers) || 0,
+        });
+      }
+    }
+
+    const trendingGames = Array.from(byGame.values())
+      .sort(
+        (a, b) =>
+          b.livePlayers * 20 +
+          b.players * 5 +
+          b.totalRuns -
+          (a.livePlayers * 20 + a.players * 5 + a.totalRuns)
+      )
+      .slice(0, 18);
+
+    res.json({
+      ...overview,
+      trendingGames,
+    });
   });
 
   app.post('/api/arcade/score', requireAuth, scoreLimiter, (req, res) => {

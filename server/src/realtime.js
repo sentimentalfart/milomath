@@ -31,8 +31,62 @@ const MAX_WAITING_ROOMS_PER_USER = 2;
 const MAX_SOCKETS_PER_USER = 4;
 const WS_RATE_WINDOW_MS = 10_000;
 const WS_MAX_MESSAGES_PER_WINDOW = 35;
+const WS_MAX_ARENA_PER_WINDOW = 140;
+const WS_HARD_ARENA_FLOOD_LIMIT = 240;
 const CHAT_TTL_MS = 60 * 60 * 1000;
 const MAX_CHAT_MESSAGES_PER_CHANNEL = 80;
+const GAME_SLUG_REGEX = /^[a-z0-9_]{2,40}$/;
+
+const PUFFER_AI_BOTS = [
+  { userId: -101, displayName: 'CoralBot', fishId: 'fish_clown' },
+  { userId: -102, displayName: 'BubblesBot', fishId: 'fish_jelly' },
+  { userId: -103, displayName: 'KelpBot', fishId: 'fish_puffer' },
+];
+const PUFFER_BOT_ANSWERS = ['Ocean', 'Coral', 'Reef', 'Algae', 'Tide', 'Dolphin', 'Kelp', 'Plankton'];
+
+function sanitizeArenaNick(raw, fallback) {
+  const clean = String(raw || '').trim().slice(0, 14);
+  if (!clean) return String(fallback || 'Player').slice(0, 14);
+  const mod = moderateChatMessage(clean);
+  return mod.ok ? mod.cleanText.slice(0, 14) : String(fallback || 'Player').slice(0, 14);
+}
+
+function clampFinite(val, min, max, fallback = 0) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function sanitizeArenaState(rawState) {
+  if (!rawState || typeof rawState !== 'object' || Array.isArray(rawState)) return {};
+  const out = {};
+  if (typeof rawState.mode === 'string') out.mode = rawState.mode.slice(0, 20);
+  if (typeof rawState.shielded === 'boolean') out.shielded = rawState.shielded;
+  if (rawState.hue !== undefined) out.hue = Math.round(clampFinite(rawState.hue, 0, 360, 195));
+  if (rawState.angle !== undefined) out.angle = Number(clampFinite(rawState.angle, -10, 10, 0).toFixed(3));
+  if (rawState.radius !== undefined) out.radius = Number(clampFinite(rawState.radius, 4, 40, 12).toFixed(1));
+  if (rawState.score !== undefined) out.score = Math.round(clampFinite(rawState.score, 0, 1_000_000, 0));
+  if (Array.isArray(rawState.colors)) {
+    out.colors = rawState.colors
+      .slice(0, 2)
+      .map((c) => (typeof c === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(c) ? c : '#38bdf8'));
+  }
+  if (Array.isArray(rawState.cells)) {
+    out.cells = rawState.cells.slice(0, 16).map((c) => ({
+      x: Math.round(clampFinite(c?.x, -10000, 20000, 0)),
+      y: Math.round(clampFinite(c?.y, -10000, 20000, 0)),
+      mass: Math.round(clampFinite(c?.mass, 5, 50000, 18)),
+      radius: Number(clampFinite(c?.radius, 5, 600, 20).toFixed(1)),
+    }));
+  }
+  if (Array.isArray(rawState.pts)) {
+    out.pts = rawState.pts.slice(0, 40).map((pt) => ({
+      x: Math.round(clampFinite(pt?.x, -10000, 10000, 0)),
+      y: Math.round(clampFinite(pt?.y, -10000, 10000, 0)),
+    }));
+  }
+  return out;
+}
 
 function safeJsonParse(raw, fallback = null) {
   try {
@@ -87,6 +141,7 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
   const chessRooms = new Map(); // code -> chess room
   const duelRooms = new Map(); // code -> 1v1 wizard duel room
   const pufferRooms = new Map(); // code -> Puffer Party room
+  const liveArenas = new Map(); // gameId -> Map<userId, playerSnapshot>
 
   let bossLevel = 1;
   let bossDefeatedCount = 0;
@@ -468,6 +523,48 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
     return new Set(socketsByUser.keys());
   }
 
+  function serializeLiveArenaPlayers(gameId) {
+    const arena = liveArenas.get(gameId);
+    if (!arena) return [];
+    const out = [];
+    for (const p of arena.values()) {
+      out.push({
+        userId: p.userId,
+        displayName: p.displayName,
+        nick: p.nick,
+        hue: p.hue,
+        score: p.score,
+        includeBots: p.includeBots,
+        state: p.state,
+        updatedAt: p.updatedAt,
+      });
+    }
+    return out;
+  }
+
+  function removePlayerFromArena(userId, gameId) {
+    if (!gameId) return;
+    const arena = liveArenas.get(gameId);
+    if (!arena || !arena.has(userId)) return;
+    arena.delete(userId);
+    if (arena.size === 0) {
+      liveArenas.delete(gameId);
+      return;
+    }
+    broadcastUsers(
+      Array.from(arena.keys()),
+      { type: 'arena:snapshot', gameId, players: serializeLiveArenaPlayers(gameId) }
+    );
+  }
+
+  function getLiveArenaCounts() {
+    const counts = {};
+    for (const [gameId, arena] of liveArenas.entries()) {
+      if (arena.size > 0) counts[gameId] = arena.size;
+    }
+    return counts;
+  }
+
   function getOverview() {
     return {
       onlineCount: socketsByUser.size,
@@ -477,8 +574,85 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
       chessRooms: serializeChessList(),
       duelRooms: serializeDuelList(),
       pufferRooms: serializePufferList(),
+      liveArenaCounts: getLiveArenaCounts(),
     };
   }
+
+  // 10 Hz live multiplayer arena snapshot broadcaster (runs only when players are inside arenas)
+  const arenaTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [gameId, arena] of liveArenas.entries()) {
+      for (const [uid, entry] of arena.entries()) {
+        if (now - entry.updatedAt > 20_000) {
+          arena.delete(uid);
+        }
+      }
+      if (arena.size === 0) {
+        liveArenas.delete(gameId);
+        continue;
+      }
+      broadcastUsers(Array.from(arena.keys()), {
+        type: 'arena:snapshot',
+        gameId,
+        players: serializeLiveArenaPlayers(gameId),
+      });
+    }
+  }, 100);
+  if (typeof arenaTimer.unref === 'function') arenaTimer.unref();
+
+  // Puffer Party AI bot turn stepper (advances AI fish bots cleanly in Online+Bots rooms)
+  const pufferBotTimer = setInterval(() => {
+    const now = Date.now();
+    for (const room of pufferRooms.values()) {
+      if (room.status !== 'playing') continue;
+      if (room.activeUserId >= 0) continue;
+      const bot = room.players.find((p) => p.userId === room.activeUserId);
+      if (!bot) continue;
+      if (now - (room.botTurnSince || room.updatedAt) < 2200) continue;
+
+      const alive = room.players.filter((p) => p.lives > 0);
+      if (alive.length === 0) continue;
+
+      const shouldPop = room.passCount > 10 && Math.random() < 0.25;
+      if (shouldPop) {
+        bot.lives = Math.max(0, bot.lives - 1);
+        const stillAlive = room.players.filter((p) => p.lives > 0);
+        if (stillAlive.length <= 1 && room.players.length > 1) {
+          room.status = 'finished';
+          room.winnerUserId = stillAlive[0]?.userId || null;
+          room.lastEvent = `💥 POP! ${stillAlive[0]?.displayName || 'Diver'} wins Puffer Party!`;
+        } else {
+          const nextPlayer = stillAlive[Math.floor(Math.random() * stillAlive.length)] || stillAlive[0];
+          room.activeUserId = nextPlayer.userId;
+          room.fuseEndsAt = now + 15_000;
+          room.roundIndex += 1;
+          room.usedAnswers = [];
+          room.botTurnSince = now;
+          room.lastEvent = `💥 POP on ${bot.displayName}! -> ${nextPlayer.displayName}'s turn!`;
+        }
+      } else {
+        const word = PUFFER_BOT_ANSWERS[(room.passCount + Math.abs(bot.userId)) % PUFFER_BOT_ANSWERS.length];
+        bot.rarityMeter += 28;
+        if (bot.rarityMeter >= 100 && bot.lives < 4) {
+          bot.rarityMeter -= 100;
+          bot.lives += 1;
+        }
+        room.passCount += 1;
+        const currIdx = alive.findIndex((p) => p.userId === bot.userId);
+        const nextPlayer = alive[(currIdx + 1) % alive.length] || alive[0];
+        room.activeUserId = nextPlayer.userId;
+        room.fuseEndsAt = now + Math.max(8000, 16000 - room.passCount * 350);
+        room.botTurnSince = now;
+        room.lastEvent = `${bot.displayName} passed "${word}" -> ${nextPlayer.displayName}!`;
+      }
+      room.updatedAt = now;
+      broadcastUsers(
+        room.players.filter((p) => p.userId > 0).map((p) => p.userId),
+        { type: 'puffer:state', room: serializePufferRoom(room) }
+      );
+    }
+  }, 1000);
+  if (typeof pufferBotTimer.unref === 'function') pufferBotTimer.unref();
 
   // Background 24/7 loop: shockwaves + gold rush rotation + cleanup
   const tickTimer = setInterval(() => {
@@ -557,7 +731,9 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
           ws.lastGoldTickAt = 0;
           ws.msgWindowStart = Date.now();
           ws.msgCount = 0;
+          ws.arenaCount = 0;
           ws.currentRoomCode = null;
+          ws.currentArenaGameId = null;
           wss.emit('connection', ws, req);
         });
       } catch {
@@ -583,19 +759,46 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
         if (now - ws.msgWindowStart > WS_RATE_WINDOW_MS) {
           ws.msgWindowStart = now;
           ws.msgCount = 0;
+          ws.arenaCount = 0;
         }
-        ws.msgCount += 1;
-        if (ws.msgCount > WS_MAX_MESSAGES_PER_WINDOW) {
-          try {
-            ws.close(4029, 'Rate limit exceeded');
-          } catch {
-            // ignore
+
+        const msg = safeJsonParse(rawBuf.toString('utf8'));
+        if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
+          ws.msgCount += 1;
+          if (ws.msgCount > WS_MAX_MESSAGES_PER_WINDOW) {
+            try {
+              ws.close(4029, 'Rate limit exceeded');
+            } catch {
+              // ignore
+            }
           }
           return;
         }
 
-        const msg = safeJsonParse(rawBuf.toString('utf8'));
-        if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return;
+        if (msg.type === 'arena:state') {
+          ws.arenaCount += 1;
+          if (ws.arenaCount > WS_HARD_ARENA_FLOOD_LIMIT) {
+            try {
+              ws.close(4029, 'Rate limit exceeded');
+            } catch {
+              // ignore
+            }
+            return;
+          }
+          if (ws.arenaCount > WS_MAX_ARENA_PER_WINDOW) {
+            return;
+          }
+        } else {
+          ws.msgCount += 1;
+          if (ws.msgCount > WS_MAX_MESSAGES_PER_WINDOW) {
+            try {
+              ws.close(4029, 'Rate limit exceeded');
+            } catch {
+              // ignore
+            }
+            return;
+          }
+        }
 
         if (!ws.authenticated) {
           if (msg.type !== 'auth') {
@@ -754,7 +957,11 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
               sendToSocket(ws, { type: 'room:error', error: 'Close an existing lobby first.' });
               return;
             }
-            if (ws.currentRoomCode && rooms.has(ws.currentRoomCode)) {
+            if (ws.currentArenaGameId) {
+          removePlayerFromArena(uid, ws.currentArenaGameId);
+          ws.currentArenaGameId = null;
+        }
+        if (ws.currentRoomCode && rooms.has(ws.currentRoomCode)) {
               const old = rooms.get(ws.currentRoomCode);
               old.players.delete(freshProfile.userId);
               broadcastRoom(old, { type: 'room:state', room: serializeRoom(old) });
@@ -1337,6 +1544,19 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
             const code = String(msg.code || ws.currentPufferCode || '').trim().toUpperCase();
             const room = pufferRooms.get(code);
             if (!room || room.hostUserId !== freshProfile.userId) return;
+            room.players = room.players.filter((p) => p.userId > 0);
+            if (msg.withBots) {
+              for (const b of PUFFER_AI_BOTS) {
+                if (room.players.length >= 4) break;
+                room.players.push({
+                  userId: b.userId,
+                  displayName: b.displayName,
+                  fishId: b.fishId,
+                  lives: 3,
+                  rarityMeter: 0,
+                });
+              }
+            }
             room.status = 'playing';
             room.roundIndex = 0;
             room.passCount = 0;
@@ -1348,10 +1568,13 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
             });
             room.activeUserId = room.players[0]?.userId || freshProfile.userId;
             room.fuseEndsAt = now + 16_000;
-            room.lastEvent = 'Puffer Party started! Pass the puffer before it pops!';
+            room.botTurnSince = now;
+            room.lastEvent = msg.withBots
+              ? 'Online + Reef Bots Puffer Party started!'
+              : 'Puffer Party started! Pass the puffer before it pops!';
             room.updatedAt = now;
             broadcastUsers(
-              room.players.map((p) => p.userId),
+              room.players.filter((p) => p.userId > 0).map((p) => p.userId),
               { type: 'puffer:state', room: serializePufferRoom(room) }
             );
             broadcastAll({ type: 'puffer:list', rooms: serializePufferList() });
@@ -1392,6 +1615,7 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
             const currIdx = alive.findIndex((p) => p.userId === freshProfile.userId);
             const nextPlayer = alive[(currIdx + 1) % alive.length] || alive[0];
             room.activeUserId = nextPlayer.userId;
+            room.botTurnSince = now;
             const fuseDuration = Math.max(8000, 16000 - room.passCount * 350);
             room.fuseEndsAt = now + fuseDuration;
             room.lastEvent = `${freshProfile.displayName} passed "${ans || 'Math Defuse'}" -> ${nextPlayer.displayName}!`;
@@ -1450,6 +1674,104 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
           }
 
           // ------------------------------------------------------------------
+          // Real-Time Shared Arenas (Agar.io, Slither.io, Bot Game Live Rivals)
+          // ------------------------------------------------------------------
+          case 'arena:join': {
+            const gameId = String(msg.gameId || '').trim().toLowerCase();
+            if (!GAME_SLUG_REGEX.test(gameId)) return;
+            if (ws.currentArenaGameId && ws.currentArenaGameId !== gameId) {
+              removePlayerFromArena(freshProfile.userId, ws.currentArenaGameId);
+            }
+            let arena = liveArenas.get(gameId);
+            if (!arena) {
+              if (liveArenas.size >= MAX_ROOMS_PER_TYPE) return;
+              arena = new Map();
+              liveArenas.set(gameId, arena);
+            }
+            if (!arena.has(freshProfile.userId) && arena.size >= 24) {
+              sendToSocket(ws, { type: 'arena:error', gameId, error: 'Live arena is full (max 24).' });
+              return;
+            }
+            const nick = sanitizeArenaNick(msg.nick, freshProfile.displayName);
+            const hue = Math.round(clampFinite(msg.hue, 0, 360, 195));
+            const includeBots = msg.includeBots !== false;
+            arena.set(freshProfile.userId, {
+              userId: freshProfile.userId,
+              displayName: freshProfile.displayName,
+              nick,
+              hue,
+              score: 0,
+              includeBots,
+              state: sanitizeArenaState(msg.state),
+              updatedAt: now,
+            });
+            ws.currentArenaGameId = gameId;
+            const players = serializeLiveArenaPlayers(gameId);
+            sendToSocket(ws, {
+              type: 'arena:joined',
+              gameId,
+              selfUserId: freshProfile.userId,
+              players,
+            });
+            broadcastUsers(Array.from(arena.keys()), {
+              type: 'arena:snapshot',
+              gameId,
+              players,
+            });
+            break;
+          }
+
+          case 'arena:state': {
+            const gameId = String(msg.gameId || ws.currentArenaGameId || '').trim().toLowerCase();
+            if (!GAME_SLUG_REGEX.test(gameId)) return;
+            const arena = liveArenas.get(gameId);
+            if (!arena) return;
+            const existing = arena.get(freshProfile.userId);
+            if (!existing) return;
+            existing.state = sanitizeArenaState(msg.state);
+            if (msg.score !== undefined) {
+              existing.score = Math.round(clampFinite(msg.score, 0, 1_000_000, existing.score));
+            }
+            if (typeof msg.includeBots === 'boolean') {
+              existing.includeBots = msg.includeBots;
+            }
+            existing.updatedAt = now;
+            break;
+          }
+
+          case 'arena:event': {
+            const gameId = String(msg.gameId || ws.currentArenaGameId || '').trim().toLowerCase();
+            if (!GAME_SLUG_REGEX.test(gameId)) return;
+            const arena = liveArenas.get(gameId);
+            if (!arena || !arena.has(freshProfile.userId)) return;
+            const targetUserId = Number(msg.targetUserId);
+            if (!Number.isInteger(targetUserId) || targetUserId === freshProfile.userId) return;
+            if (!arena.has(targetUserId)) return;
+            const kind = String(msg.kind || '').trim().slice(0, 32);
+            if (!kind) return;
+            broadcastUsers([targetUserId], {
+              type: 'arena:event',
+              gameId,
+              fromUserId: freshProfile.userId,
+              fromName: arena.get(freshProfile.userId)?.nick || freshProfile.displayName,
+              kind,
+              cellIndex: Math.round(clampFinite(msg.cellIndex, 0, 16, 0)),
+              massGained: Math.round(clampFinite(msg.massGained, 0, 50000, 0)),
+              label: String(msg.label || '').trim().slice(0, 40),
+            });
+            break;
+          }
+
+          case 'arena:leave': {
+            const gameId = String(msg.gameId || ws.currentArenaGameId || '').trim().toLowerCase();
+            if (gameId) {
+              removePlayerFromArena(freshProfile.userId, gameId);
+            }
+            ws.currentArenaGameId = null;
+            break;
+          }
+
+          // ------------------------------------------------------------------
           // Ephemeral Moderated Friendly Chat (Broadcast Only — Zero Storage)
           // ------------------------------------------------------------------
           case 'chat:send': {
@@ -1496,6 +1818,10 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
             socketsByUser.delete(uid);
           }
         }
+        if (ws.currentArenaGameId) {
+          removePlayerFromArena(uid, ws.currentArenaGameId);
+          ws.currentArenaGameId = null;
+        }
         if (ws.currentRoomCode && rooms.has(ws.currentRoomCode)) {
           const room = rooms.get(ws.currentRoomCode);
           room.players.delete(uid);
@@ -1521,6 +1847,8 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
 
   function close() {
     clearInterval(tickTimer);
+    clearInterval(arenaTimer);
+    clearInterval(pufferBotTimer);
   }
 
   return {

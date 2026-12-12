@@ -349,5 +349,16 @@ describe('MiloMath Hardened Backend API', () => {
       .delete(`/api/chat/groups/${grpId}/leave`)
       .set('Authorization', `Bearer ${betaToken}`);
     expect(leaveRes.status).toBe(200);
+
+    // Arcade overview returns liveArenaCounts and trendingGames sorted by play metrics
+    const overviewRes = await request(app)
+      .get('/api/arcade/overview')
+      .set('Authorization', `Bearer ${alphaToken}`);
+    expect(overviewRes.status).toBe(200);
+    expect(overviewRes.body.liveArenaCounts).toBeDefined();
+    expect(Array.isArray(overviewRes.body.trendingGames)).toBe(true);
+    expect(overviewRes.body.trendingGames.length).toBeGreaterThanOrEqual(4);
+    expect(overviewRes.body.trendingGames[0]).toHaveProperty('gameId');
+    expect(overviewRes.body.trendingGames[0]).toHaveProperty('totalRuns');
   });
 });
