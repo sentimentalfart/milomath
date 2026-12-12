@@ -1,46 +1,41 @@
 import { useEffect, useState } from 'react';
 import {
+  CarFront,
   Crown,
-  Flame,
   Gamepad2,
   Gem,
-  Shield,
-  Swords,
+  Grid2x2,
+  Layers,
+  Rocket,
+  Terminal,
   Waves,
   Wifi,
   WifiOff,
-  Zap,
 } from 'lucide-react';
 import { fetchArcadeOverview, fetchGameLeaderboard, submitArcadeScore } from '../engine/apiClient';
 import type { MiloRealtimeClient, WsConnectionStatus } from '../engine/realtimeClient';
 import type {
   ArcadeGameId,
   ArcadeOverview,
-  CourseSpec,
   GameLeaderboardEntry,
   MathQuestion,
-  UnitSpec,
   UserProgressSnapshot,
 } from '../types/models';
 import { DeepReefGame } from '../components/games/DeepReefGame';
 import { MathChess } from '../components/games/MathChess';
-import { MathGrandPrix } from '../components/games/MathGrandPrix';
-import { MathTowerDefense } from '../components/games/MathTowerDefense';
-import { MiloQuestRPG } from '../components/games/MiloQuestRPG';
-import { NeonSurvivorsGame } from '../components/games/NeonSurvivorsGame';
+import { OpenSourceGameHost } from '../components/games/OpenSourceGameHost';
 
 type ActiveGameMode =
   | 'hub'
-  | 'neon_survivors'
+  | 'radius_raid'
+  | 'underrun'
+  | 'outrun_highway'
+  | 'tower_bloxx'
+  | 'math_2048'
   | 'deep_reef'
-  | 'milo_quest'
-  | 'math_chess'
-  | 'tower_defense'
-  | 'multiplayer';
+  | 'math_chess';
 
 export function ArcadePage({
-  course,
-  units,
   progress,
   currentUserId,
   questionPool,
@@ -54,8 +49,6 @@ export function ArcadePage({
   onLocalReward,
   onSyncServerProgress,
 }: {
-  course: CourseSpec | undefined;
-  units: UnitSpec[];
   progress: UserProgressSnapshot;
   currentUserId: number;
   questionPool: MathQuestion[];
@@ -71,24 +64,29 @@ export function ArcadePage({
 }) {
   const [activeMode, setActiveMode] = useState<ActiveGameMode>(initialMode);
   const [overview, setOverview] = useState<ArcadeOverview | null>(null);
-  const [tdLeaderboard, setTdLeaderboard] = useState<GameLeaderboardEntry[]>([]);
-  const [deepDailyLeaderboard, setDeepDailyLeaderboard] = useState<GameLeaderboardEntry[]>([]);
-  const [survivorsLeaderboard, setSurvivorsLeaderboard] = useState<GameLeaderboardEntry[]>([]);
+  const [leaderboards, setLeaderboards] = useState<Record<string, GameLeaderboardEntry[]>>({});
 
   useEffect(() => {
     if (!authToken) return;
     fetchArcadeOverview(authToken)
       .then((ov) => setOverview(ov))
       .catch(() => {});
-    fetchGameLeaderboard(authToken, 'tower_defense')
-      .then((rows) => setTdLeaderboard(rows))
-      .catch(() => {});
-    fetchGameLeaderboard(authToken, 'deep_reef_daily')
-      .then((rows) => setDeepDailyLeaderboard(rows))
-      .catch(() => {});
-    fetchGameLeaderboard(authToken, 'neon_survivors')
-      .then((rows) => setSurvivorsLeaderboard(rows))
-      .catch(() => {});
+
+    const ids: ArcadeGameId[] = [
+      'radius_raid',
+      'underrun',
+      'outrun_highway',
+      'tower_bloxx',
+      'math_2048',
+      'deep_reef_daily',
+    ];
+    for (const id of ids) {
+      fetchGameLeaderboard(authToken, id)
+        .then((rows) => {
+          setLeaderboards((prev) => ({ ...prev, [id]: rows }));
+        })
+        .catch(() => {});
+    }
   }, [authToken]);
 
   const handleArcadeReward = async (payload: {
@@ -102,6 +100,11 @@ export function ArcadePage({
       try {
         const res = await submitArcadeScore(authToken, payload);
         onSyncServerProgress(res.progress);
+        fetchGameLeaderboard(authToken, payload.gameId)
+          .then((rows) => {
+            setLeaderboards((prev) => ({ ...prev, [payload.gameId]: rows }));
+          })
+          .catch(() => {});
         return;
       } catch {
         // Fallback offline cleanly
@@ -110,19 +113,119 @@ export function ArcadePage({
     onLocalReward(payload.earnedXp, payload.earnedGems);
   };
 
-  if (activeMode === 'neon_survivors') {
+  if (activeMode === 'radius_raid') {
     return (
-      <NeonSurvivorsGame
+      <OpenSourceGameHost
+        gameId="radius_raid"
+        title="Radius Raid"
+        subtitle="Classic JS13K space shooter modded with Math Overdrive & 3-Question Shield Reboot"
+        iframeSrc="./games/radius-raid/index.html"
+        repoAttribution="MIT · jackrugile/radius-raid-js13k"
+        repoUrl="https://github.com/jackrugile/radius-raid-js13k"
+        controlsHint="WASD / Arrows to fly • Mouse to aim & fire • P Pause • F Autofire"
+        powerups={[{ action: 'powerup', label: 'Math Overdrive Weapon', badge: '1 Q' }]}
+        instantGemLabel="Instant Weapon"
+        instantGemCost={10}
         questionPool={questionPool}
         userGems={progress.gems}
-        leaderboard={survivorsLeaderboard}
+        leaderboard={leaderboards['radius_raid'] ?? []}
         onSpendGems={onSpendGems}
-        onCreditRewards={async (res) => {
-          await handleArcadeReward({
-            gameId: 'neon_survivors',
-            ...res,
-          });
-        }}
+        onCreditRewards={(res) => handleArcadeReward({ gameId: 'radius_raid', ...res })}
+        onExit={() => setActiveMode('hub')}
+      />
+    );
+  }
+
+  if (activeMode === 'underrun') {
+    return (
+      <OpenSourceGameHost
+        gameId="underrun"
+        title="Underrun WebGL"
+        subtitle="Real-time WebGL twin-stick cyberpunk dungeon crawler modded with Math Overcharge"
+        iframeSrc="./games/underrun/index.html"
+        repoAttribution="MIT · phoboslab/underrun"
+        repoUrl="https://github.com/phoboslab/underrun"
+        controlsHint="Click terminal to boot • WASD / Arrows move • Mouse aim & click to shoot"
+        powerups={[{ action: 'overcharge', label: 'Overcharge Heal + EMP', badge: '1 Q' }]}
+        instantGemLabel="Instant EMP Heal"
+        instantGemCost={10}
+        questionPool={questionPool}
+        userGems={progress.gems}
+        leaderboard={leaderboards['underrun'] ?? []}
+        onSpendGems={onSpendGems}
+        onCreditRewards={(res) => handleArcadeReward({ gameId: 'underrun', ...res })}
+        onExit={() => setActiveMode('hub')}
+      />
+    );
+  }
+
+  if (activeMode === 'outrun_highway') {
+    return (
+      <OpenSourceGameHost
+        gameId="outrun_highway"
+        title="OutRun Math Highway"
+        subtitle="Classic pseudo-3D OutRun racer modded with Math Nitro Boost & Pit-Stop Revive"
+        iframeSrc="./games/outrun/index.html"
+        repoAttribution="MIT · jakesgordon/javascript-racer"
+        repoUrl="https://github.com/jakesgordon/javascript-racer"
+        controlsHint="Arrows / WASD to steer & accelerate • N for Math Nitro • Touch buttons on mobile"
+        powerups={[{ action: 'nitro', label: 'Math Nitro (7s Turbo)', badge: '1 Q' }]}
+        instantGemLabel="Gem Nitro"
+        instantGemCost={10}
+        questionPool={questionPool}
+        userGems={progress.gems}
+        leaderboard={leaderboards['outrun_highway'] ?? []}
+        onSpendGems={onSpendGems}
+        onCreditRewards={(res) => handleArcadeReward({ gameId: 'outrun_highway', ...res })}
+        onExit={() => setActiveMode('hub')}
+      />
+    );
+  }
+
+  if (activeMode === 'tower_bloxx') {
+    return (
+      <OpenSourceGameHost
+        gameId="tower_bloxx"
+        title="Sky Tower Bloxx"
+        subtitle="Precision physics crane stacking game modded with Math Crane Stabilizer & Save"
+        iframeSrc="./games/tower-bloxx/index.html"
+        repoAttribution="MIT · iamkun/tower_game"
+        repoUrl="https://github.com/iamkun/tower_game"
+        controlsHint="Click / Tap / Spacebar / Down Arrow to drop floors neatly on the stack"
+        powerups={[{ action: 'stabilize', label: 'Stabilize Crane +250', badge: '1 Q' }]}
+        instantGemLabel="Calm Crane"
+        instantGemCost={10}
+        questionPool={questionPool}
+        userGems={progress.gems}
+        leaderboard={leaderboards['tower_bloxx'] ?? []}
+        onSpendGems={onSpendGems}
+        onCreditRewards={(res) => handleArcadeReward({ gameId: 'tower_bloxx', ...res })}
+        onExit={() => setActiveMode('hub')}
+      />
+    );
+  }
+
+  if (activeMode === 'math_2048') {
+    return (
+      <OpenSourceGameHost
+        gameId="math_2048"
+        title="2048 Math Power"
+        subtitle="Original 2048 puzzle modded with Math Undo, 2 & 4 Tile Zapper & Board Rescue"
+        iframeSrc="./games/2048/index.html"
+        repoAttribution="MIT · gabrielecirulli/2048"
+        repoUrl="https://github.com/gabrielecirulli/2048"
+        controlsHint="Arrow Keys / WASD / Swipe to merge matching powers of 2"
+        powerups={[
+          { action: 'undo', label: 'Math Undo Move', badge: '1 Q' },
+          { action: 'zap', label: 'Zap 2s & 4s', badge: '2 Q' },
+        ]}
+        instantGemLabel="Gem Tile Zap"
+        instantGemCost={10}
+        questionPool={questionPool}
+        userGems={progress.gems}
+        leaderboard={leaderboards['math_2048'] ?? []}
+        onSpendGems={onSpendGems}
+        onCreditRewards={(res) => handleArcadeReward({ gameId: 'math_2048', ...res })}
         onExit={() => setActiveMode('hub')}
       />
     );
@@ -137,7 +240,7 @@ export function ArcadePage({
         authToken={authToken}
         realtime={realtime}
         initialPufferRooms={overview?.pufferRooms ?? []}
-        dailyLeaderboard={deepDailyLeaderboard}
+        dailyLeaderboard={leaderboards['deep_reef_daily'] ?? []}
         onSpendGems={onSpendGems}
         onPurchaseSkin={onPurchaseSkin}
         onEquipSkin={onEquipSkin}
@@ -148,28 +251,6 @@ export function ArcadePage({
             revivesCompleted: 0,
             earnedXp: res.earnedXp,
             earnedGems: res.earnedGems,
-          });
-        }}
-        onExit={() => setActiveMode('hub')}
-      />
-    );
-  }
-
-  if (activeMode === 'milo_quest') {
-    return (
-      <MiloQuestRPG
-        questionPool={questionPool}
-        userGems={progress.gems}
-        currentUserId={currentUserId}
-        authToken={authToken}
-        realtime={realtime}
-        initialBoss={overview?.boss}
-        initialDuelRooms={overview?.duelRooms}
-        onSpendGems={onSpendGems}
-        onCreditRewards={async (res) => {
-          await handleArcadeReward({
-            gameId: 'milo_quest',
-            ...res,
           });
         }}
         onExit={() => setActiveMode('hub')}
@@ -198,63 +279,20 @@ export function ArcadePage({
     );
   }
 
-  if (activeMode === 'tower_defense') {
-    return (
-      <MathTowerDefense
-        questionPool={questionPool}
-        userGems={progress.gems}
-        leaderboard={tdLeaderboard}
-        onSpendGems={onSpendGems}
-        onCreditRewards={async (res) => {
-          await handleArcadeReward({
-            gameId: 'tower_defense',
-            ...res,
-          });
-        }}
-        onExit={() => setActiveMode('hub')}
-      />
-    );
-  }
-
-  if (activeMode === 'multiplayer') {
-    return (
-      <MathGrandPrix
-        units={units}
-        course={course}
-        questionPool={questionPool}
-        authToken={authToken}
-        userGems={progress.gems}
-        realtime={realtime}
-        publicRooms={overview?.publicRooms || []}
-        onSpendGems={onSpendGems}
-        onCompleteMatch={async (match) => {
-          await handleArcadeReward({
-            gameId: 'grand_prix',
-            score: match.score,
-            revivesCompleted: 0,
-            earnedXp: match.earnedXp,
-            earnedGems: match.earnedGems,
-          });
-        }}
-        onExit={() => setActiveMode('hub')}
-      />
-    );
-  }
-
   return (
     <div className="space-y-6">
       <div className="milo-card flex flex-wrap items-center justify-between gap-4 rounded-3xl border-[#38BDF8]/40 p-5 sm:p-6">
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-cyan-400 uppercase">
             <Gamepad2 className="h-4 w-4" />
-            MiloMath Arcade Studio • 6 Action &amp; Strategy Worlds
+            MiloMath Arcade • Open-Source Classics + Math Mods
           </div>
           <h1 className="mt-1 text-xl font-extrabold sm:text-2xl">
-            Play, Battle, Race &amp; Earn Gems
+            Real GitHub MIT Games Modded With Math Power-Ups
           </h1>
           <p className="mt-1 text-xs text-[var(--milo-text-secondary)]">
-            Spend Gems inside games for shields, pets, hints, and nitro boosts—every crash or
-            knockout unlocks a 5-question math revive!
+            Every open-source arcade game runs offline &amp; online, tracks high scores, awards XP
+            &amp; Gems, and lets you solve math to unlock power-ups and revives!
           </p>
         </div>
 
@@ -282,31 +320,115 @@ export function ArcadePage({
         </div>
       </div>
 
-      {/* Flagship Games Responsive Grid */}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {/* 1. Neon Swarm: Math Survivors */}
+        {/* 1. Radius Raid */}
         <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-sky-400/50 bg-gradient-to-br from-sky-950/65 to-transparent p-5">
           <div className="space-y-2">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/20 px-3 py-1 text-[11px] font-extrabold text-sky-300">
-              <Zap className="h-3.5 w-3.5" /> 60FPS ARENA SURVIVOR • DASH • UPGRADES
+              <Rocket className="h-3.5 w-3.5" /> OPEN-SOURCE MIT • SPACE SHOOTER
             </div>
-            <h2 className="text-xl font-extrabold">Neon Swarm Survivors</h2>
+            <h2 className="text-xl font-extrabold">Radius Raid</h2>
             <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
-              Glide, dash, and outmaneuver escalating neon swarms &amp; wave bosses! Auto-fire Pulse
-              Blasters, Orbiting Blades &amp; Chain Lightning, collect XP crystals to level up, and
-              solve Math Overdrive questions for 2× upgrades!
+              Jack Rugile&apos;s acclaimed JS13K space shooter: 13 enemy types, retro jsfxr audio,
+              multidirectional aim, modded with Math Overdrive power-ups &amp; 3-Question Shield
+              Reboots!
             </p>
           </div>
           <button
             type="button"
-            onClick={() => setActiveMode('neon_survivors')}
+            onClick={() => setActiveMode('radius_raid')}
             className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#1D4ED8] bg-[#2563EB] px-4 py-3 text-xs font-extrabold text-white"
           >
-            Launch Neon Swarm
+            Launch Radius Raid
           </button>
         </div>
 
-        {/* 2. Deep Reef: Daily Dive & Puffer Party */}
+        {/* 2. Underrun WebGL */}
+        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-amber-500/50 bg-gradient-to-br from-amber-950/50 to-transparent p-5">
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1 text-[11px] font-extrabold text-amber-300">
+              <Terminal className="h-3.5 w-3.5" /> OPEN-SOURCE MIT • WEBGL TWIN-STICK
+            </div>
+            <h2 className="text-xl font-extrabold">Underrun WebGL</h2>
+            <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
+              PhobosLab&apos;s cult-classic real-time WebGL lighting dungeon shooter! Reboot offline
+              CPU terminals while fighting spider swarms, with Math Overcharge &amp; Terminal Reboot
+              revives.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveMode('underrun')}
+            className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#B45309] bg-[#F59E0B] px-4 py-3 text-xs font-extrabold text-slate-950"
+          >
+            Enter Underrun
+          </button>
+        </div>
+
+        {/* 3. OutRun Math Highway */}
+        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-blue-500/50 bg-gradient-to-br from-blue-950/60 to-transparent p-5">
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/20 px-3 py-1 text-[11px] font-extrabold text-blue-300">
+              <CarFront className="h-3.5 w-3.5" /> OPEN-SOURCE MIT • PSEUDO-3D RACER
+            </div>
+            <h2 className="text-xl font-extrabold">OutRun Math Highway</h2>
+            <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
+              Jake Gordon&apos;s classic OutRun scaling-road racer with hills, curves &amp; 200 AI
+              cars—modded with 7-second Math Nitro bursts, shield collisions, and Pit-Stop Reboots!
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveMode('outrun_highway')}
+            className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#0284C7] bg-[#0EA5E9] px-4 py-3 text-xs font-extrabold text-white"
+          >
+            Race OutRun Highway
+          </button>
+        </div>
+
+        {/* 4. Sky Tower Bloxx */}
+        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-rose-500/50 bg-gradient-to-br from-rose-950/50 to-transparent p-5">
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/20 px-3 py-1 text-[11px] font-extrabold text-rose-300">
+              <Layers className="h-3.5 w-3.5" /> OPEN-SOURCE MIT • PHYSICS STACKER
+            </div>
+            <h2 className="text-xl font-extrabold">Sky Tower Bloxx</h2>
+            <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
+              Addictive arcade skyscraper stacker with pendulum physics, perfect-drop combos, Math
+              Crane Stabilizer boosts, and 3-Question Crane Save revives!
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveMode('tower_bloxx')}
+            className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#BE123C] bg-[#F43F5E] px-4 py-3 text-xs font-extrabold text-white"
+          >
+            Build Sky Tower
+          </button>
+        </div>
+
+        {/* 5. 2048 Math Power */}
+        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-purple-500/50 bg-gradient-to-br from-purple-950/55 to-transparent p-5">
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-purple-500/20 px-3 py-1 text-[11px] font-extrabold text-purple-300">
+              <Grid2x2 className="h-3.5 w-3.5" /> OPEN-SOURCE MIT • 2048 NUMBER PUZZLE
+            </div>
+            <h2 className="text-xl font-extrabold">2048 Math Power</h2>
+            <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
+              Gabriele Cirulli&apos;s authentic 2048 modded with Math Undo Move, Small-Tile Zapper
+              (clears 2s &amp; 4s), and a 3-Question Board Rescue when locked out!
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveMode('math_2048')}
+            className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#7C3AED] bg-[#8B5CF6] px-4 py-3 text-xs font-extrabold text-white"
+          >
+            Play 2048 Math
+          </button>
+        </div>
+
+        {/* 6. Deep Reef Trivia */}
         <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-cyan-400/50 bg-gradient-to-br from-cyan-950/60 to-transparent p-5">
           <div className="space-y-2">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/20 px-3 py-1 text-[11px] font-extrabold text-cyan-300">
@@ -315,8 +437,8 @@ export function ArcadePage({
             <h2 className="text-xl font-extrabold">Deep Reef Trivia</h2>
             <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
               Name common, uncommon, and rare answers faster than the pressure meter, pass the
-              glowing pufferfish in Puffer Party ({overview?.pufferRooms?.length ?? 0} rooms), clear
-              Math Defuse turbo rounds, and unlock Reef Fish Skins!
+              glowing pufferfish in Puffer Party ({overview?.pufferRooms?.length ?? 0} rooms), and
+              unlock Reef Fish Skins!
             </p>
           </div>
           <button
@@ -327,94 +449,28 @@ export function ArcadePage({
             Dive Into Deep Reef
           </button>
         </div>
-
-        {/* 2. Milo Quest RPG (Prodigy-Style Online Spell Arena) */}
-        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-purple-500/50 bg-gradient-to-br from-purple-950/60 to-transparent p-5">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-purple-500/20 px-3 py-1 text-[11px] font-extrabold text-purple-300">
-              <Swords className="h-3.5 w-3.5" /> PRODIGY-STYLE RPG • 24/7 BOSS • 1V1 DUELS
-            </div>
-            <h2 className="text-xl font-extrabold">Milo Quest: Spell Arena</h2>
-            <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
-              Cast Frost Bolts, Solar Flares, and Astral Beams across Adventure Quests, 24/7 Server
-              World Boss Raids, or 1v1 Friend Duels! Summon Battle Pets and drink Elixirs using
-              Gems.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActiveMode('milo_quest')}
-            className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#7C3AED] bg-[#8B5CF6] px-4 py-3 text-xs font-extrabold text-white"
-          >
-            Enter Spell Arena
-          </button>
-        </div>
-
-        {/* 3. Online Math Chess */}
-        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-emerald-500/50 bg-gradient-to-br from-emerald-950/50 to-transparent p-5">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1 text-[11px] font-extrabold text-emerald-300">
-              <Crown className="h-3.5 w-3.5" /> ONLINE TABLES ({overview?.chessRooms?.length ?? 0}{' '}
-              OPEN) + MILO BOT
-            </div>
-            <h2 className="text-xl font-extrabold">Online Math Chess</h2>
-            <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
-              Challenge friends online or battle Milo Bot with crisp Staunton pieces! Every 3 turns
-              unlocks a quick Equation Power Gate (+5 💎 &amp; +15s), plus spend Gems for Tactical
-              Hints.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActiveMode('math_chess')}
-            className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#059669] bg-[#10B981] px-4 py-3 text-xs font-extrabold text-white"
-          >
-            Play Math Chess
-          </button>
-        </div>
-
-        {/* 4. Bastion Math Tower Defense */}
-        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-amber-500/50 bg-gradient-to-br from-amber-950/45 to-transparent p-5">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 px-3 py-1 text-[11px] font-extrabold text-amber-300">
-              <Shield className="h-3.5 w-3.5" /> STRATEGY TD • 24/7 WAVE RECORDS
-            </div>
-            <h2 className="text-xl font-extrabold">Bastion Tower Defense</h2>
-            <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
-              Build &amp; upgrade Archer, Frost, Tesla, and Mortar towers along the alpine valley!
-              Trigger Math Supply Drops for Gold, unleash Freeze Novas with Gems, and solve 5
-              problems on breach.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActiveMode('tower_defense')}
-            className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#B45309] bg-[#F59E0B] px-4 py-3 text-xs font-extrabold text-slate-950"
-          >
-            Defend the Bastion
-          </button>
-        </div>
       </div>
 
-      {/* 5. Featured Wide Banner: Turbo Math Grand Prix */}
-      <div className="milo-card flex flex-wrap items-center justify-between gap-4 rounded-3xl border-blue-500/50 bg-gradient-to-r from-blue-950/70 via-slate-900 to-cyan-950/50 p-5 sm:p-6">
+      {/* Online Math Chess Banner */}
+      <div className="milo-card flex flex-wrap items-center justify-between gap-4 rounded-3xl border-emerald-500/50 bg-gradient-to-r from-emerald-950/60 via-slate-900 to-teal-950/50 p-5 sm:p-6">
         <div className="max-w-xl space-y-1.5">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/20 px-3 py-1 text-[11px] font-extrabold text-blue-300">
-            <Flame className="h-3.5 w-3.5 text-orange-400" /> LIVE HIGHWAY MULTIPLAYER •{' '}
-            {overview?.publicRooms.length ?? 0} TRACKS OPEN
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1 text-[11px] font-extrabold text-emerald-300">
+            <Crown className="h-3.5 w-3.5" /> CHESS.JS • ONLINE TABLES (
+            {overview?.chessRooms?.length ?? 0} OPEN) + MILO BOT
           </div>
-          <h2 className="text-xl font-extrabold">Turbo Math Grand Prix</h2>
+          <h2 className="text-xl font-extrabold">Online Math Chess</h2>
           <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
-            Race friends live across 4 neon lanes or challenge AI pace cars! Chain fast answers to
-            ignite Hyper Nitro flames, or load a Nitro Booster Tank with Gems.
+            Challenge friends online or battle Milo Bot with crisp Staunton pieces! Every 3 turns
+            unlocks a quick Equation Power Gate (+5 💎 &amp; +15s), plus spend Gems for Tactical
+            Hints.
           </p>
         </div>
         <button
           type="button"
-          onClick={() => setActiveMode('multiplayer')}
-          className="milo-tactile-btn rounded-2xl border-b-4 border-[#1D4ED8] bg-[#2563EB] px-6 py-3.5 text-xs font-extrabold text-white"
+          onClick={() => setActiveMode('math_chess')}
+          className="milo-tactile-btn rounded-2xl border-b-4 border-[#059669] bg-[#10B981] px-6 py-3.5 text-xs font-extrabold text-white"
         >
-          Launch Grand Prix
+          Play Math Chess
         </button>
       </div>
     </div>

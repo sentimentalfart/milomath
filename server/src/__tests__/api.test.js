@@ -183,6 +183,26 @@ describe('MiloMath Hardened Backend API', () => {
     expect(swarmScoreRes.status).toBe(200);
     expect(swarmScoreRes.body.bestScore).toBe(3250);
 
+    const ossScoreRes = await request(app)
+      .post('/api/arcade/score')
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({
+        gameId: 'radius_raid',
+        score: 4800,
+        revivesCompleted: 1,
+        earnedXp: 30,
+        earnedGems: 12,
+      });
+    expect(ossScoreRes.status).toBe(200);
+    expect(ossScoreRes.body.bestScore).toBe(4800);
+
+    const rrLb = await request(app)
+      .get('/api/arcade/leaderboard/radius_raid')
+      .set('Authorization', `Bearer ${alphaToken}`);
+    expect(rrLb.status).toBe(200);
+    expect(rrLb.body.entries.length).toBeGreaterThanOrEqual(1);
+    expect(rrLb.body.entries[0].bestScore).toBe(4800);
+
     const buyFish = await request(app)
       .post('/api/shop/purchase')
       .set('Authorization', `Bearer ${alphaToken}`)

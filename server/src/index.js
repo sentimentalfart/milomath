@@ -100,6 +100,11 @@ const GAME_ID_ENUM = z.enum([
   'boss_raid',
   'gold_rush',
   'multiplayer_arena',
+  'radius_raid',
+  'underrun',
+  'outrun_highway',
+  'tower_bloxx',
+  'math_2048',
 ]);
 
 const ArcadeScoreSchema = z.object({

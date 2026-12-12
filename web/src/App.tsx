@@ -197,12 +197,13 @@ export function App() {
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [arcadeInitialMode, setArcadeInitialMode] = useState<
     | 'hub'
-    | 'neon_survivors'
+    | 'radius_raid'
+    | 'underrun'
+    | 'outrun_highway'
+    | 'tower_bloxx'
+    | 'math_2048'
     | 'deep_reef'
-    | 'milo_quest'
     | 'math_chess'
-    | 'tower_defense'
-    | 'multiplayer'
   >('hub');
   const [activeSession, setActiveSession] = useState<ActivePlayerSession | null>(null);
 
@@ -1009,8 +1010,6 @@ export function App() {
                 {tab === 'arcade' && (
                   <ArcadePage
                     key={arcadeInitialMode}
-                    course={activeCourse}
-                    units={units}
                     progress={progress}
                     currentUserId={currentUserId}
                     questionPool={arcadePool}
@@ -1145,7 +1144,7 @@ export function App() {
                     authToken={authToken}
                     realtime={realtime}
                     onJumpToMultiplayer={() => {
-                      setArcadeInitialMode('multiplayer');
+                      setArcadeInitialMode('math_chess');
                       setTab('arcade');
                     }}
                   />

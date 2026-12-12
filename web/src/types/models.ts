@@ -303,7 +303,12 @@ export type ArcadeGameId =
   | 'grand_prix'
   | 'boss_raid'
   | 'gold_rush'
-  | 'multiplayer_arena';
+  | 'multiplayer_arena'
+  | 'radius_raid'
+  | 'underrun'
+  | 'outrun_highway'
+  | 'tower_bloxx'
+  | 'math_2048';
 
 export interface ChatMessageItem {
   id: string | number;
