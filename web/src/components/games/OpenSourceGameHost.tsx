@@ -12,6 +12,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import type { ArcadeGameId, GameLeaderboardEntry, MathQuestion } from '../../types/models';
+import { fetchGameLeaderboard } from '../../engine/apiClient';
 import { MathReviveGate } from '../MathReviveGate';
 
 export interface OssPowerupAction {
@@ -42,6 +43,8 @@ export function OpenSourceGameHost({
   questionPool,
   userGems,
   leaderboard,
+  authToken,
+  onLeaderboardUpdate,
   onSpendGems,
   onCreditRewards,
   onExit,
@@ -59,6 +62,8 @@ export function OpenSourceGameHost({
   questionPool: MathQuestion[];
   userGems: number;
   leaderboard: GameLeaderboardEntry[];
+  authToken?: string | null;
+  onLeaderboardUpdate?: (gameId: ArcadeGameId, rows: GameLeaderboardEntry[]) => void;
   onSpendGems: (amount: number, reason: string) => Promise<void>;
   onCreditRewards: (payload: {
     score: number;
@@ -78,11 +83,14 @@ export function OpenSourceGameHost({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [wideMode, setWideMode] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [remoteLeaderboard, setRemoteLeaderboard] = useState<GameLeaderboardEntry[] | null>(null);
   const [lastRewardBanner, setLastRewardBanner] = useState<{
     score: number;
     xp: number;
     gems: number;
   } | null>(null);
+
+  const activeLeaderboard = remoteLeaderboard ?? leaderboard;
 
   const toastTimerRef = useRef<number | null>(null);
   const highestReportedScoreRef = useRef(0);
@@ -108,6 +116,22 @@ export function OpenSourceGameHost({
   }, []);
 
   useEffect(() => {
+    if (!authToken) return;
+    let cancelled = false;
+    fetchGameLeaderboard(authToken, gameId)
+      .then((rows) => {
+        if (!cancelled) {
+          setRemoteLeaderboard(rows);
+          onLeaderboardUpdate?.(gameId, rows);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authToken, gameId, onLeaderboardUpdate]);
+
+  useEffect(() => {
     const onFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
     };
@@ -129,8 +153,16 @@ export function OpenSourceGameHost({
         earnedXp,
         earnedGems,
       });
+      if (authToken) {
+        fetchGameLeaderboard(authToken, gameId)
+          .then((rows) => {
+            setRemoteLeaderboard(rows);
+            onLeaderboardUpdate?.(gameId, rows);
+          })
+          .catch(() => {});
+      }
     },
-    [onCreditRewards]
+    [authToken, gameId, onCreditRewards, onLeaderboardUpdate]
   );
 
   useEffect(() => {
@@ -416,13 +448,13 @@ export function OpenSourceGameHost({
                 <Crown className="h-4 w-4" />
                 {gameId.replace(/_/g, ' ')} Top Scores
               </div>
-              {leaderboard.length === 0 ? (
+              {activeLeaderboard.length === 0 ? (
                 <p className="text-xs text-[var(--milo-text-secondary)]">
                   No scores synced yet—set the first record right now!
                 </p>
               ) : (
                 <div className="space-y-1.5">
-                  {leaderboard.slice(0, 8).map((entry, idx) => (
+                  {activeLeaderboard.slice(0, 8).map((entry, idx) => (
                     <div
                       key={`${entry.userId}-${idx}`}
                       className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-900/60 px-2.5 py-2 text-xs"

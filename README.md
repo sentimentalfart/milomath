@@ -11,18 +11,11 @@ Adaptive math learning platform covering **19 complete math courses** from Kinde
 - **Admin Invite Manager**: The sole administrator can generate expiring/revokable invite codes from Settings and view registered member counts.
 - **Real Online Accounts, Friends & Competitive Leagues**: Add classmates as friends, send requests, and compete in Global or Friends weekly leagues built to scale cleanly from 2 to unlimited players with live online status.
 - **Gem Shop, Unlockable Themes, Characters & Reef Fish Skins**: Earn Gems from lessons, Path treasure chests, and games to unlock studio themes, Milo character skins, Streak Freeze Shields, and custom Reef Fish Skins.
-- **MiloMath Arcade (11 Modded Open-Source MIT/BSD Classics + Deep Reef & Math Chess — 13 Games Total)**:
-  - **Agar.io Math Arena** (`owenashurst/agar.io-clone`, MIT — AI bots, minimap, `#1` leader crown, Split/Eject/Virus mechanics, Math Surges & Cell Reboots).
-  - **Slither Math Arena** (`bibhuticoder/snake.io`, MIT — 60fps glowing snake arena with Turbo Boost, Growth Surges & 3-Question Reboots).
-  - **Chrome T-Rex Dino Run** (`wayou/t-rex-runner`, BSD-3 — modded with 8s Cactus Shields & 3-Question Dino Revives).
-  - **Pac-Man Math Maze** (`mumuy/pacman`, MIT — classic arcade maze with mobile D-pad, Math Power Pellets & Extra Life Reboots).
-  - **Tetris Math Blitz** (`jakesgordon/javascript-tetris`, MIT — neon blocks, Ghost Drop Shadows, Hard Drop, Row Vaporizer & Board Rescue).
-  - **Astray 3D Marble Maze** (`wwwtyro/Astray`, Unlicense — Three.js + Box2D 3D rolling ball labyrinth with Turbo Roll & Quantum Maze Warp).
-  - **Radius Raid** (`jackrugile/radius-raid-js13k`, MIT — modded with Math Overdrive power-ups & 3-question Shield Reboots).
-  - **Underrun WebGL** (`phoboslab/underrun`, MIT — modded with live scoring, Math Overcharge EMP + Heal, and Terminal Reboot revives).
-  - **OutRun Math Highway** (`jakesgordon/javascript-racer`, MIT — modded with 7-second Math Nitro boosts, shields, touch controls, and Pit-Stop Reboots).
-  - **Sky Tower Bloxx** (`iamkun/tower_game`, MIT — modded with Math Crane Stabilizer boosts & 3-question Crane Save revives).
-  - **2048 Math Power** (`gabrielecirulli/2048`, MIT — modded with Math Undo Move, Small-Tile Zapper, and 3-question Board Rescue).
+- **MiloMath Arcade (114 Modded Open-Source MIT/BSD/Unlicense Classics + Deep Reef & Math Chess — 116 Games Total)** — searchable with category filters & "Surprise Me" random launcher:
+  - **Featured Standalone Modded Hits**: **Agar.io Math Arena** (`owenashurst/agar.io-clone`), **Slither Math Arena** (`bibhuticoder/snake.io`), **Chrome T-Rex Dino Run** (`wayou/t-rex-runner`), **Pac-Man Math Maze** (`mumuy/pacman`), **Tetris Math Blitz** (`jakesgordon/javascript-tetris`), **Astray 3D Marble Maze** (`wwwtyro/Astray`), **Radius Raid** (`jackrugile/radius-raid-js13k`), **Underrun WebGL** (`phoboslab/underrun`), **OutRun Math Highway** (`jakesgordon/javascript-racer`), **Sky Tower Bloxx** (`iamkun/tower_game`), and **2048 Math Power** (`gabrielecirulli/2048`).
+  - **57 HD LittleJS Arcade Games** (`KilledByAPixel/LittleJSArcade`, MIT — including *Astroblast*, *Brickout*, *Emoji Survivors*, *Geometry Jump*, *Mini Golf*, *Pinball*, *Pool*, *Tank Combat*, *FreeCell*, *Minesweeper*, *Sudoku*, *Wordly*, and more, modded with Math Score Surges & 2x Score Challenges).
+  - **36 Logic & Math Puzzles** (`medmunds/puzzles` / Simon Tatham's Portable Puzzle Collection, MIT — including *Bridges*, *Keen (KenKen)*, *Nonograms*, *Slitherlink*, *Mines*, *Solo Sudoku+*, *Shikaku*, *Skyscraper Towers*, *Planar Untangle*, and more, themed & modded with Logic Boosts & Math Solution Hints).
+  - **10 LittleJS 3D & Box2D Mini-Games** (`KilledByAPixel/LittleJS`, MIT — *3D Hill Racing*, *3D Tumbling Dodge*, *3D Sokoban*, *Hill Glide*, *Neon Grapple Swing*, *Box2D Car*, *3D Raycast Maze*, and more).
   - **Deep Reef Trivia (Daily Dive & Puffer Party)** (bioluminescent ocean trivia & math fusion with multiplayer rooms & unlockable Reef Fish Skins).
   - **Online Math Chess** (powered by `chess.js` with friend tables, Milo Bot AI, crisp Staunton SVGs, an Equation Power Lock every 3 turns, and Gem Tactical Hints).
 - **Works Offline & Off Home WiFi (Resilient PWA)**: Pre-cached curriculum JSON (`sw.js`) keeps lessons, progress, and solo Arcade playable offline or behind strict school filters without logging you out, plus automatic HTTP fallback polling for Friendly Chat if WebSockets are blocked.

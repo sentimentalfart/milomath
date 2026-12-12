@@ -229,6 +229,54 @@ describe('MiloMath Hardened Backend API', () => {
     expect(dinoScoreRes.status).toBe(200);
     expect(dinoScoreRes.body.bestScore).toBe(1450);
 
+    // Expanded open-source catalog slugs (LittleJS, Simon Tatham Puzzles, 3D Shorts) + invalid slug rejection
+    const ljsScoreRes = await request(app)
+      .post('/api/arcade/score')
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({
+        gameId: 'ljs_astroblast',
+        score: 2100,
+        revivesCompleted: 0,
+        earnedXp: 30,
+        earnedGems: 12,
+      });
+    expect(ljsScoreRes.status).toBe(200);
+    expect(ljsScoreRes.body.bestScore).toBe(2100);
+
+    const puzScoreRes = await request(app)
+      .post('/api/arcade/score')
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({
+        gameId: 'puz_bridges',
+        score: 500,
+        revivesCompleted: 0,
+        earnedXp: 20,
+        earnedGems: 8,
+      });
+    expect(puzScoreRes.status).toBe(200);
+    expect(puzScoreRes.body.bestScore).toBe(500);
+
+    const puzLb = await request(app)
+      .get('/api/arcade/leaderboard/puz_bridges')
+      .set('Authorization', `Bearer ${alphaToken}`);
+    expect(puzLb.status).toBe(200);
+    expect(puzLb.body.entries.length).toBeGreaterThanOrEqual(1);
+    expect(puzLb.body.entries[0].bestScore).toBe(500);
+
+    const badGamePost = await request(app)
+      .post('/api/arcade/score')
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({
+        gameId: 'INVALID-ID!',
+        score: 100,
+      });
+    expect(badGamePost.status).toBe(400);
+
+    const badGameLb = await request(app)
+      .get('/api/arcade/leaderboard/INVALID-ID!')
+      .set('Authorization', `Bearer ${alphaToken}`);
+    expect(badGameLb.status).toBe(400);
+
     const buyFish = await request(app)
       .post('/api/shop/purchase')
       .set('Authorization', `Bearer ${alphaToken}`)

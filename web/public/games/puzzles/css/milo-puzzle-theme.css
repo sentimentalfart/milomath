@@ -1,0 +1,126 @@
+/* MiloMath Dark-Slate Responsive Theme for Simon Tatham Logic & Math Puzzles */
+html,
+body.puzzle {
+  background: #070d1d !important;
+  color: #e2e8f0 !important;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  margin: 0 !important;
+  padding: 10px !important;
+}
+
+.container {
+  max-width: 980px !important;
+  margin: 0 auto !important;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid #1e293b !important;
+  padding-bottom: 8px !important;
+  margin-bottom: 10px !important;
+}
+
+header h1 {
+  color: #f8fafc !important;
+  font-family: system-ui, -apple-system, sans-serif !important;
+  font-weight: 800 !important;
+  text-transform: capitalize;
+  font-size: 20px !important;
+  margin: 0 !important;
+}
+
+header .subtitle {
+  color: #94a3b8 !important;
+  font-size: 12px !important;
+}
+
+menu.control,
+menu.keyboard {
+  background: #0f172a !important;
+  border: 1px solid #1e293b !important;
+  border-radius: 14px !important;
+  padding: 8px 10px !important;
+  margin: 8px auto !important;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+menu.control select,
+menu.control button,
+menu.keyboard button {
+  background: #1e293b !important;
+  color: #f1f5f9 !important;
+  border: 1px solid #334155 !important;
+  border-radius: 8px !important;
+  padding: 5px 10px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+
+menu.control button:hover:not(:disabled),
+menu.keyboard button:hover:not(:disabled) {
+  background: #2563eb !important;
+  border-color: #3b82f6 !important;
+  color: #ffffff !important;
+}
+
+menu.control button:disabled {
+  opacity: 0.4 !important;
+  cursor: default !important;
+}
+
+.game {
+  text-align: center;
+}
+
+#status {
+  color: #38bdf8 !important;
+  font-weight: 700 !important;
+  font-size: 13px !important;
+  margin-bottom: 6px !important;
+  min-height: 18px;
+}
+
+#gameboard {
+  background: #ffffff;
+  border-radius: 10px;
+  box-shadow: 0 12px 35px rgba(0, 0, 0, 0.55);
+  max-width: 100%;
+  height: auto;
+}
+
+.message-backdrop {
+  background: rgba(2, 6, 23, 0.72) !important;
+}
+
+.message {
+  background: #0f172a !important;
+  color: #f8fafc !important;
+  border: 1px solid #38bdf8 !important;
+  border-radius: 16px !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75) !important;
+}
+
+.message h4 {
+  color: #4ade80 !important;
+  font-weight: 800 !important;
+}
+
+.message .command {
+  background: #22c55e !important;
+  color: #022c22 !important;
+  border: none !important;
+  border-radius: 10px !important;
+  padding: 8px 16px !important;
+  font-weight: 800 !important;
+  cursor: pointer;
+}

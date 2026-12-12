@@ -1,0 +1,77 @@
+<!doctype html>
+<!-- Template html file -->
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>towers</title>
+    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="css/puzzles.css" rel="stylesheet">
+    <link href="css/milo-puzzle-theme.css" rel="stylesheet">
+</head>
+<body class="puzzle">
+<div class="container">
+
+    <header>
+        <h1>towers</h1>
+        <span class="subtitle">from Simon Tatham's portable puzzle collection</span>
+    </header>
+    
+
+    
+<script src="js/lib/jquery.min.js"></script>
+
+<script>
+    jQuery('noscript').hide(); // IE8
+    Module = {};
+    Module['noInitialRun'] = true;
+    Module['noExitRuntime'] = true;
+    // Load page with ?memmon query string for memory monitoring
+    var ENABLE_C_MEMORY_MONITOR = (/[?&]memmon([&#]|$)/i).test(document.location.href);
+    if (ENABLE_C_MEMORY_MONITOR || (/[?&]debug([&#]|$)/i).test(document.location.href)) {
+        jQuery('#debug').show();
+    }
+</script>
+<script src="js/lib/jquery.requestAnimationFrame.min.js"></script>
+<script src="js/cmemmonitor.js"></script>
+<script src="js/cglue.js"></script>
+<script src="js/puzzle.js"></script>
+<script src="js/events.js"></script>
+<script src="js/drawing.js"></script>
+<script src="js/message.js"></script>
+<script>
+    // Load the correct version of game.js for this browser.
+    // (Safari 5 mobile doesn't support Float64Array;
+    // Android, IE, etc. don't support any typed arrays.
+    // Chrome and Firefox run significantly faster with typed arrays.)
+    // Load page with ?nofast query string to force non-TypedArray version.
+    (function() {
+        var supportsTypedArrays = (typeof Float64Array !== 'undefined'),
+            nofast = (/[?&]nofast([&#]|$)/i).test(document.location.href),
+            gameSrc = "js/towers.fast.js";
+        debug("Loading game from", gameSrc);
+        script.src = gameSrc;
+        head.appendChild(script);
+        // The final line of gameSrc calls game_script_loaded() in the global namespace
+    })();
+
+    function game_script_loaded() {
+        jQuery(function($) { // once the DOM is ready (perhaps immediately)...
+            if (typeof CMemoryMonitor !== 'undefined') {
+                CMemoryMonitor.initMeters('#debug');
+            }
+
+            var puzzle = Puzzle('app', 'gameboard', 'status');
+
+            // Wait for a browser repaint before generating the new game
+            setTimeout(function() {
+                puzzle.newGame();
+            }, 0);
+        });
+    }
+</script>
+
+<script src="../milo-bridge.js"></script>
+<script src="js/milo-puzzle-mod.js"></script>
+</body>
+</html>

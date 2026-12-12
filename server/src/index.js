@@ -89,29 +89,7 @@ const AddGroupMemberSchema = z.object({
   friendUserId: z.number().int().positive(),
 });
 
-const GAME_ID_ENUM = z.enum([
-  'deep_reef_daily',
-  'puffer_party',
-  'neon_survivors',
-  'milo_quest',
-  'math_chess',
-  'tower_defense',
-  'grand_prix',
-  'boss_raid',
-  'gold_rush',
-  'multiplayer_arena',
-  'radius_raid',
-  'underrun',
-  'outrun_highway',
-  'tower_bloxx',
-  'math_2048',
-  'agar_io',
-  'dino_run',
-  'pacman',
-  'tetris',
-  'astray_3d',
-  'slither_io',
-]);
+const GAME_ID_ENUM = z.string().regex(/^[a-z0-9_]{2,40}$/);
 
 const ArcadeScoreSchema = z.object({
   gameId: GAME_ID_ENUM,

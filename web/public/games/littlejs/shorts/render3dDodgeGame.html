@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>MiloMath 3D &amp; Physics â€” 3D Tumbling Dodge</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #050a18; overflow: hidden; height: 100%; }
+</style>
+</head>
+<body>
+<script src="./littlejs-full.min.js"></script>
+<script src="../../milo-bridge.js"></script>
+<script src="../templates/milo-littlejs-mod.js"></script>
+<script>
+'use strict';
+showEngineVersion = false;
+debugWatermark = false;
+canvasPixelated = false;
+tileDefaultBleed = 0.5;
+canvasFixedSize = vec2(960, 540);
+if (typeof window.__miloInstallHooks === 'function') window.__miloInstallHooks();
+function gameInit() {}
+function gameUpdate() {}
+function gameUpdatePost() {}
+function gameRender() {}
+function gameRenderPost() {}
+</script>
+<script src="./render3dDodgeGame.js"></script>
+<script>
+'use strict';
+if (typeof engineInit === 'function') {
+    engineInit(
+        typeof gameInit === 'function' ? gameInit : () => {},
+        typeof gameUpdate === 'function' ? gameUpdate : () => {},
+        typeof gameUpdatePost === 'function' ? gameUpdatePost : () => {},
+        typeof gameRender === 'function' ? gameRender : () => {},
+        typeof gameRenderPost === 'function' ? gameRenderPost : () => {}
+    );
+}
+</script>
+</body>
+</html>

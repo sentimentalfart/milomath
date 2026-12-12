@@ -293,28 +293,7 @@ export interface MultiplayerRoomState {
   reactions: { id: string; displayName: string; reaction: string }[];
 }
 
-export type ArcadeGameId =
-  | 'deep_reef_daily'
-  | 'puffer_party'
-  | 'neon_survivors'
-  | 'milo_quest'
-  | 'math_chess'
-  | 'tower_defense'
-  | 'grand_prix'
-  | 'boss_raid'
-  | 'gold_rush'
-  | 'multiplayer_arena'
-  | 'radius_raid'
-  | 'underrun'
-  | 'outrun_highway'
-  | 'tower_bloxx'
-  | 'math_2048'
-  | 'agar_io'
-  | 'dino_run'
-  | 'pacman'
-  | 'tetris'
-  | 'astray_3d'
-  | 'slither_io';
+export type ArcadeGameId = string;
 
 export interface ChatMessageItem {
   id: string | number;
