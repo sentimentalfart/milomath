@@ -296,6 +296,7 @@ export interface MultiplayerRoomState {
 export type ArcadeGameId =
   | 'deep_reef_daily'
   | 'puffer_party'
+  | 'neon_survivors'
   | 'milo_quest'
   | 'math_chess'
   | 'tower_defense'

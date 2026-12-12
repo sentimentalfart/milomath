@@ -32,12 +32,45 @@ export interface AuthResponse {
   progress: UserProgressSnapshot;
 }
 
+export class ApiError extends Error {
+  status: number;
+  isNetworkError: boolean;
+
+  constructor(message: string, status: number, isNetworkError = false) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.isNetworkError = isNetworkError;
+  }
+}
+
+export async function checkCloudHealth(timeoutMs = 5000): Promise<boolean> {
+  if (!API_BASE) return false;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer =
+    controller && typeof window !== 'undefined'
+      ? window.setTimeout(() => controller.abort(), timeoutMs)
+      : null;
+  try {
+    const res = await fetch(`${API_BASE}/api/health`, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller?.signal,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    if (timer !== null && typeof window !== 'undefined') window.clearTimeout(timer);
+  }
+}
+
 async function apiJson<T>(
   path: string,
-  options: { method?: string; token?: string | null; body?: unknown } = {}
+  options: { method?: string; token?: string | null; body?: unknown; timeoutMs?: number } = {}
 ): Promise<T> {
   if (!API_BASE) {
-    throw new Error('Cloud server URL is not configured in this build.');
+    throw new ApiError('Cloud server URL is not configured in this build.', 0, true);
   }
 
   const headers: Record<string, string> = {
@@ -47,17 +80,40 @@ async function apiJson<T>(
     headers.Authorization = `Bearer ${options.token}`;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    method: options.method || 'GET',
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-  });
+  const timeoutMs = options.timeoutMs ?? 10_000;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer =
+    controller && typeof window !== 'undefined'
+      ? window.setTimeout(() => controller.abort(), timeoutMs)
+      : null;
 
-  const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
-  if (!res.ok) {
-    throw new Error(data.error || `Server error (${res.status})`);
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      method: options.method || 'GET',
+      headers,
+      cache: 'no-store',
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: controller?.signal,
+    });
+
+    const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
+    if (!res.ok) {
+      throw new ApiError(data.error || `Server error (${res.status})`, res.status, false);
+    }
+    return data;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    const isAbort = err instanceof Error && err.name === 'AbortError';
+    throw new ApiError(
+      isAbort
+        ? 'Cloud server timed out. Check WiFi or cellular connection.'
+        : 'Cannot reach cloud server on this network.',
+      0,
+      true
+    );
+  } finally {
+    if (timer !== null && typeof window !== 'undefined') window.clearTimeout(timer);
   }
-  return data;
 }
 
 export async function registerAccount(payload: {

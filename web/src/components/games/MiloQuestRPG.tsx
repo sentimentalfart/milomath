@@ -178,6 +178,7 @@ export function MiloQuestRPG({
   const [starCharge, setStarCharge] = useState(40);
   const [enemyHp, setEnemyHp] = useState(QUEST_ZONES[0].maxHp);
   const [score, setScore] = useState(0);
+  const [comboStreak, setComboStreak] = useState(0);
   const [revivesCount, setRevivesCount] = useState(0);
 
   // Gem upgrades & pets
@@ -344,21 +345,51 @@ export function MiloQuestRPG({
       drawIsland(145, 195, '#1d4ed8');
       drawIsland(495, 195, '#7e22ce');
 
-      // Hero Milo Sprite
-      const heroY = 175 + Math.sin(t * 1.4) * 5;
+      // Hero Milo Arcane Wizard + Staff + Cape + Hat
+      const heroY = 174 + Math.sin(t * 1.4) * 5;
       ctx.save();
       if (fx.heroFlash > 0) ctx.globalAlpha = 0.6;
+      // Billowing cape
+      ctx.fillStyle = '#1e3a8a';
+      ctx.beginPath();
+      ctx.moveTo(145, heroY - 12);
+      ctx.lineTo(106 - Math.sin(t * 2) * 5, heroY + 42);
+      ctx.lineTo(156, heroY + 38);
+      ctx.closePath();
+      ctx.fill();
+      // Arcane staff
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(176, heroY + 36);
+      ctx.lineTo(186, heroY - 38);
+      ctx.stroke();
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(187, heroY - 42, 7 + Math.sin(t * 4) * 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      // Wizard body & pointed hat
       ctx.fillStyle = '#2563eb';
       ctx.beginPath();
-      ctx.arc(145, heroY, 34, 0, Math.PI * 2);
+      ctx.arc(145, heroY, 32, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 3.5;
       ctx.stroke();
-      ctx.font = '34px sans-serif';
+      ctx.fillStyle = '#1d4ed8';
+      ctx.beginPath();
+      ctx.moveTo(118, heroY - 22);
+      ctx.lineTo(145, heroY - 62);
+      ctx.lineTo(172, heroY - 22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#fbbf24';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.font = '32px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('🦊', 145, heroY + 2);
+      ctx.fillText('🦊', 145, heroY + 4);
       ctx.restore();
 
       // Orbiting Battle Pet
@@ -374,10 +405,24 @@ export function MiloQuestRPG({
         ctx.fillText(pet.emoji, px, py + 1);
       }
 
-      // Enemy / World Boss / 1v1 Wizard Rival Sprite
+      // Enemy / World Boss / 1v1 Wizard Rival Silhouette + Aura
       const enemyY = 172 + Math.cos(t * 1.3) * 6;
       ctx.save();
       if (fx.enemyFlash > 0) ctx.globalAlpha = 0.5;
+      // Glowing jagged boss aura
+      ctx.fillStyle =
+        hv.mode === 'world_boss' ? 'rgba(244, 63, 94, 0.2)' : 'rgba(139, 92, 246, 0.2)';
+      ctx.beginPath();
+      for (let s = 0; s < 10; s += 1) {
+        const rad = s % 2 === 0 ? 58 : 42;
+        const ang = (Math.PI * 2 * s) / 10 + t * 0.4;
+        const rx = 495 + Math.cos(ang) * rad;
+        const ry = enemyY + Math.sin(ang) * rad;
+        if (s === 0) ctx.moveTo(rx, ry);
+        else ctx.lineTo(rx, ry);
+      }
+      ctx.closePath();
+      ctx.fill();
       ctx.fillStyle = hv.mode === 'world_boss' ? '#be123c' : '#6d28d9';
       ctx.beginPath();
       ctx.arc(495, enemyY, 40, 0, Math.PI * 2);
@@ -393,18 +438,23 @@ export function MiloQuestRPG({
       ctx.fillText(foeEmoji, 495, enemyY + 2);
       ctx.restore();
 
-      // Spell Projectile Beam / Orb
+      // Spell Projectile Beam / Orb + Comet Trail
       if (fx.projActive) {
-        const startX = fx.projFromHero ? 175 : 460;
+        const startX = fx.projFromHero ? 185 : 460;
         const endX = fx.projFromHero ? 465 : 175;
-        const px = startX + (endX - startX) * fx.projProgress;
-        const py = 170 - Math.sin(fx.projProgress * Math.PI) * 55;
-        ctx.fillStyle = fx.projColor;
-        ctx.shadowColor = fx.projColor;
-        ctx.shadowBlur = 18;
-        ctx.beginPath();
-        ctx.arc(px, py, 16, 0, Math.PI * 2);
-        ctx.fill();
+        for (let tr = 3; tr >= 0; tr -= 1) {
+          const prog = Math.max(0, fx.projProgress - tr * 0.055);
+          const px = startX + (endX - startX) * prog;
+          const py = 170 - Math.sin(prog * Math.PI) * 58;
+          ctx.globalAlpha = tr === 0 ? 1 : 0.35 - tr * 0.08;
+          ctx.fillStyle = fx.projColor;
+          ctx.shadowColor = fx.projColor;
+          ctx.shadowBlur = tr === 0 ? 22 : 8;
+          ctx.beginPath();
+          ctx.arc(px, py, 16 - tr * 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
         ctx.shadowBlur = 0;
       }
 
@@ -509,10 +559,14 @@ export function MiloQuestRPG({
     setPendingSpell(null);
     setActiveQ(null);
 
+    const nextCombo = correct ? comboStreak + 1 : 0;
+    setComboStreak(nextCombo);
+    const comboMult = correct ? Math.min(2.5, 1 + Math.max(0, nextCombo - 1) * 0.25) : 1;
     const critMult = critRuneArmed ? 2 : 1;
     if (correct && critRuneArmed) setCritRuneArmed(false);
     const petDmg = correct && sp.baseDmg > 0 && activePet ? activePet.bonusDmg : 0;
-    const dmgDealt = correct && sp.baseDmg > 0 ? sp.baseDmg * critMult + petDmg : 0;
+    const dmgDealt =
+      correct && sp.baseDmg > 0 ? Math.round(sp.baseDmg * critMult * comboMult + petDmg) : 0;
     const healAmt = correct ? sp.heal : 0;
     const shieldAmt = correct ? sp.shield : 0;
 

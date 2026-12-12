@@ -92,6 +92,7 @@ const AddGroupMemberSchema = z.object({
 const GAME_ID_ENUM = z.enum([
   'deep_reef_daily',
   'puffer_party',
+  'neon_survivors',
   'milo_quest',
   'math_chess',
   'tower_defense',
@@ -426,7 +427,13 @@ export function createApp({ dbPath } = {}) {
 
   const realtimeHub = createRealtimeHub({ db, allowedOrigins });
 
-  app.use(helmet());
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      crossOriginOpenerPolicy: false,
+      contentSecurityPolicy: false,
+    })
+  );
   app.use(
     cors({
       origin(origin, callback) {

@@ -1,5 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Crown, Flame, Gamepad2, Gem, Shield, Swords, Waves, Wifi, WifiOff } from 'lucide-react';
+import {
+  Crown,
+  Flame,
+  Gamepad2,
+  Gem,
+  Shield,
+  Swords,
+  Waves,
+  Wifi,
+  WifiOff,
+  Zap,
+} from 'lucide-react';
 import { fetchArcadeOverview, fetchGameLeaderboard, submitArcadeScore } from '../engine/apiClient';
 import type { MiloRealtimeClient, WsConnectionStatus } from '../engine/realtimeClient';
 import type {
@@ -16,9 +27,16 @@ import { MathChess } from '../components/games/MathChess';
 import { MathGrandPrix } from '../components/games/MathGrandPrix';
 import { MathTowerDefense } from '../components/games/MathTowerDefense';
 import { MiloQuestRPG } from '../components/games/MiloQuestRPG';
+import { NeonSurvivorsGame } from '../components/games/NeonSurvivorsGame';
 
 type ActiveGameMode =
-  'hub' | 'deep_reef' | 'milo_quest' | 'math_chess' | 'tower_defense' | 'multiplayer';
+  | 'hub'
+  | 'neon_survivors'
+  | 'deep_reef'
+  | 'milo_quest'
+  | 'math_chess'
+  | 'tower_defense'
+  | 'multiplayer';
 
 export function ArcadePage({
   course,
@@ -55,6 +73,7 @@ export function ArcadePage({
   const [overview, setOverview] = useState<ArcadeOverview | null>(null);
   const [tdLeaderboard, setTdLeaderboard] = useState<GameLeaderboardEntry[]>([]);
   const [deepDailyLeaderboard, setDeepDailyLeaderboard] = useState<GameLeaderboardEntry[]>([]);
+  const [survivorsLeaderboard, setSurvivorsLeaderboard] = useState<GameLeaderboardEntry[]>([]);
 
   useEffect(() => {
     if (!authToken) return;
@@ -66,6 +85,9 @@ export function ArcadePage({
       .catch(() => {});
     fetchGameLeaderboard(authToken, 'deep_reef_daily')
       .then((rows) => setDeepDailyLeaderboard(rows))
+      .catch(() => {});
+    fetchGameLeaderboard(authToken, 'neon_survivors')
+      .then((rows) => setSurvivorsLeaderboard(rows))
       .catch(() => {});
   }, [authToken]);
 
@@ -87,6 +109,24 @@ export function ArcadePage({
     }
     onLocalReward(payload.earnedXp, payload.earnedGems);
   };
+
+  if (activeMode === 'neon_survivors') {
+    return (
+      <NeonSurvivorsGame
+        questionPool={questionPool}
+        userGems={progress.gems}
+        leaderboard={survivorsLeaderboard}
+        onSpendGems={onSpendGems}
+        onCreditRewards={async (res) => {
+          await handleArcadeReward({
+            gameId: 'neon_survivors',
+            ...res,
+          });
+        }}
+        onExit={() => setActiveMode('hub')}
+      />
+    );
+  }
 
   if (activeMode === 'deep_reef') {
     return (
@@ -207,7 +247,7 @@ export function ArcadePage({
         <div>
           <div className="inline-flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-cyan-400 uppercase">
             <Gamepad2 className="h-4 w-4" />
-            MiloMath AAA Game Studio • 5 Playable Worlds
+            MiloMath Arcade Studio • 6 Action &amp; Strategy Worlds
           </div>
           <h1 className="mt-1 text-xl font-extrabold sm:text-2xl">
             Play, Battle, Race &amp; Earn Gems
@@ -243,8 +283,30 @@ export function ArcadePage({
       </div>
 
       {/* Flagship Games Responsive Grid */}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {/* 1. Deep Reef: Daily Dive & Puffer Party */}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {/* 1. Neon Swarm: Math Survivors */}
+        <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-sky-400/50 bg-gradient-to-br from-sky-950/65 to-transparent p-5">
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/20 px-3 py-1 text-[11px] font-extrabold text-sky-300">
+              <Zap className="h-3.5 w-3.5" /> 60FPS ARENA SURVIVOR • DASH • UPGRADES
+            </div>
+            <h2 className="text-xl font-extrabold">Neon Swarm Survivors</h2>
+            <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
+              Glide, dash, and outmaneuver escalating neon swarms &amp; wave bosses! Auto-fire Pulse
+              Blasters, Orbiting Blades &amp; Chain Lightning, collect XP crystals to level up, and
+              solve Math Overdrive questions for 2× upgrades!
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveMode('neon_survivors')}
+            className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#1D4ED8] bg-[#2563EB] px-4 py-3 text-xs font-extrabold text-white"
+          >
+            Launch Neon Swarm
+          </button>
+        </div>
+
+        {/* 2. Deep Reef: Daily Dive & Puffer Party */}
         <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-cyan-400/50 bg-gradient-to-br from-cyan-950/60 to-transparent p-5">
           <div className="space-y-2">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/20 px-3 py-1 text-[11px] font-extrabold text-cyan-300">

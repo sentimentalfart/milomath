@@ -1,14 +1,17 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Check,
   FlaskConical,
   KeyRound,
   Lock,
+  RefreshCw,
   School,
   Sparkles,
   UserPlus,
+  WifiOff,
 } from 'lucide-react';
+import { checkCloudHealth } from '../engine/apiClient';
 import type { CourseSpec, GradeBand, SchoolProfile } from '../types/models';
 
 const GRADE_OPTIONS = [
@@ -91,6 +94,30 @@ export function AuthOnboarding({
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cloudReachable, setCloudReachable] = useState<boolean | null>(null);
+  const [checkingCloud, setCheckingCloud] = useState(false);
+
+  useEffect(() => {
+    if (!cloudAvailable) return;
+    let cancelled = false;
+    checkCloudHealth(4500)
+      .then((ok) => {
+        if (!cancelled) setCloudReachable(ok);
+      })
+      .catch(() => {
+        if (!cancelled) setCloudReachable(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cloudAvailable]);
+
+  const handleRetryCheck = async () => {
+    setCheckingCloud(true);
+    const ok = await checkCloudHealth(4500);
+    setCloudReachable(ok);
+    setCheckingCloud(false);
+  };
 
   const handleGradeChange = (g: string) => {
     setGradeLevel(g);
@@ -188,6 +215,28 @@ export function AuthOnboarding({
             Use Invite Code
           </button>
         </div>
+
+        {cloudAvailable && cloudReachable === false && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/45 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+            <div className="flex items-start gap-2">
+              <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+              <span>
+                Cloud server is unreachable from this network (school WiFi or firewall may block
+                it). Sign in once on home WiFi or cellular to cache your account offline, or try the
+                preview lesson below.
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={checkingCloud}
+              onClick={() => void handleRetryCheck()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-amber-400/50 bg-amber-500/20 px-3 py-1.5 font-extrabold text-amber-100 hover:bg-amber-500/30 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3 w-3 ${checkingCloud ? 'animate-spin' : ''}`} />
+              Retry
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="rounded-2xl border border-[#EF4444]/50 bg-[#EF4444]/15 px-4 py-3 text-xs font-bold text-[#FCA5A5]">

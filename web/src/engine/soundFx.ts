@@ -110,6 +110,24 @@ export const soundFx = {
     tone(660, 990, 0.1, 'sine', 0.11);
     tone(990, 1320, 0.14, 'triangle', 0.11, 0.07);
   },
+  playGemCollect() {
+    tone(740, 1110, 0.08, 'sine', 0.09);
+  },
+  playWaveStart() {
+    tone(330, 520, 0.15, 'triangle', 0.12);
+    tone(520, 740, 0.16, 'sine', 0.1, 0.09);
+  },
+  playSuccess() {
+    tone(523, 784, 0.12, 'triangle', 0.13);
+    tone(784, 1046, 0.18, 'sine', 0.13, 0.08);
+  },
+  playError() {
+    tone(220, 130, 0.2, 'sawtooth', 0.11);
+  },
+  playPowerUp() {
+    tone(440, 880, 0.14, 'triangle', 0.13);
+    tone(660, 1320, 0.2, 'sine', 0.12, 0.07);
+  },
   playVictory() {
     tone(523, 659, 0.12, 'triangle', 0.14);
     tone(659, 784, 0.12, 'triangle', 0.14, 0.1);

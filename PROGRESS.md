@@ -18,3 +18,9 @@
 ## Phase 4: OPSEC Audit, Live Server Verification & Deploy — DONE
 - [x] Audited tracked repo and GitHub Secrets (zero personal/server credentials stored), redeployed hardened Docker API, verified live DB migration + live non-destructive security checks, and deployed GitHub Pages.
 - [x] Upgraded Friendly Chat with 1-hour volatile RAM expiry (zero DB message storage), always-visible sender display names & `@usernames`, and Private Friend Groups alongside DMs and Study Lounge.
+
+## Phase 5: Off-Home-WiFi Resilience & Arcade Studio Overhaul — DONE
+- [x] Fixed false session logouts on restricted/external networks (`web/src/engine/apiClient.ts` `ApiError` + `10s` timeout + `checkCloudHealth()`, `web/src/App.tsx` offline-safe session restore, `web/src/components/AuthOnboarding.tsx` server reachability warning).
+- [x] Set `crossOriginResourcePolicy: { policy: 'cross-origin' }` on the API (`server/src/index.js`), upgraded `web/public/sw.js` (`milomath-shell-v2`) to pre-cache curriculum JSON for full offline solo study, and added 4s HTTP chat fallback polling (`FriendlyChat.tsx`).
+- [x] Added **Neon Math Swarm** (`NeonSurvivorsGame.tsx`) and overhauled **Bastion Math Tower Defense** (click inspector, Lv 1–4 upgrades, targeting priorities, speed toggle), **Turbo Math Grand Prix** (3D OutRun perspective, lane hazards, nitro pads), and **Milo Quest RPG** (custom wizard/boss Canvas art & combo multipliers) alongside **Deep Reef Trivia** and **Online Math Chess**.
+- [x] Verified `web` (`prettier`, `vitest` 8/8 passing, `eslint` 0 errors, `tsc -b && vite build`) and `server` (`vitest` 9/9 passing).

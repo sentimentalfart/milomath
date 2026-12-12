@@ -1,9 +1,18 @@
-const SHELL_CACHE = 'milomath-shell-v1';
+const SHELL_CACHE = 'milomath-shell-v2';
+const PRECACHE_URLS = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './data/catalog.json',
+  './data/schools.json',
+];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(SHELL_CACHE).then((cache) => cache.addAll(['./', './manifest.webmanifest']).catch(() => {}))
+    caches
+      .open(SHELL_CACHE)
+      .then((cache) => cache.addAll(PRECACHE_URLS).catch(() => {}))
   );
 });
 
@@ -35,6 +44,14 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(request))
+      .catch(async () => {
+        const cached = await caches.match(request);
+        if (cached) return cached;
+        if (request.mode === 'navigate') {
+          const shell = (await caches.match('./index.html')) || (await caches.match('./'));
+          if (shell) return shell;
+        }
+        return Response.error();
+      })
   );
 });

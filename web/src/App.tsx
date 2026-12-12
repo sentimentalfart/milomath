@@ -11,18 +11,21 @@ import {
   Gem,
   Luggage,
   Menu,
+  RefreshCw,
   School,
   Settings,
   Shield,
   ShoppingBag,
   Snowflake,
   Trophy,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { AuthOnboarding } from './components/AuthOnboarding';
 import { LessonPlayer, type ActivePlayerSession } from './components/LessonPlayer';
 import { CountdownCalendarModal, CourseSchoolModal, StreakVaultModal } from './components/Modals';
 import {
+  ApiError,
   equipShopItem,
   fetchMe,
   isCloudConfigured,
@@ -181,6 +184,8 @@ export function App() {
   const [currentUserId, setCurrentUserId] = useState<number>(0);
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
   const [showAuthScreen, setShowAuthScreen] = useState<boolean>(() => !getStoredAuthToken());
+  const [cloudOffline, setCloudOffline] = useState<boolean>(false);
+  const [retryingSync, setRetryingSync] = useState<boolean>(false);
 
   const [courses, setCourses] = useState<CourseSpec[]>([]);
   const [schools, setSchools] = useState<SchoolProfile[]>([]);
@@ -191,7 +196,13 @@ export function App() {
   const [tab, setTab] = useState<TabId>('path');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [arcadeInitialMode, setArcadeInitialMode] = useState<
-    'hub' | 'deep_reef' | 'milo_quest' | 'math_chess' | 'tower_defense' | 'multiplayer'
+    | 'hub'
+    | 'neon_survivors'
+    | 'deep_reef'
+    | 'milo_quest'
+    | 'math_chess'
+    | 'tower_defense'
+    | 'multiplayer'
   >('hub');
   const [activeSession, setActiveSession] = useState<ActivePlayerSession | null>(null);
 
@@ -280,18 +291,26 @@ export function App() {
             if (!cancelled) {
               setCurrentUserId(me.user.id);
               setIsAdmin(Boolean(me.user.isAdmin));
+              setCloudOffline(false);
               working = saveProgressToVault(mergeProgressSnapshots(working, me.progress));
               setRealProgress(working);
               setShowAuthScreen(false);
             }
-          } catch {
-            // Token expired or invalid: prompt sign in calmly
+          } catch (err) {
             if (!cancelled) {
-              clearStoredAuthToken();
-              setAuthToken(null);
-              setCurrentUserId(0);
-              setIsAdmin(false);
-              setShowAuthScreen(true);
+              const isUnauthorized = err instanceof ApiError && err.status === 401;
+              if (isUnauthorized) {
+                clearStoredAuthToken();
+                setAuthToken(null);
+                setCurrentUserId(0);
+                setIsAdmin(false);
+                setCloudOffline(false);
+                setShowAuthScreen(true);
+              } else {
+                // Network/firewall/school-WiFi unreachable: keep cached session working offline!
+                setCloudOffline(true);
+                setShowAuthScreen(false);
+              }
             }
           }
         }
@@ -338,6 +357,44 @@ export function App() {
     };
   }, [progress.activeCourseId, courses.length]);
 
+  const retryCloudSync = useCallback(async () => {
+    if (!authToken || !cloudConfigured) return;
+    setRetryingSync(true);
+    try {
+      const me = await fetchMe(authToken);
+      setCurrentUserId(me.user.id);
+      setIsAdmin(Boolean(me.user.isAdmin));
+      const merged = saveProgressToVault(mergeProgressSnapshots(realProgress, me.progress));
+      const pushed = await pushProgressToCloud(authToken, merged);
+      setRealProgress(saveProgressToVault(mergeProgressSnapshots(merged, pushed.progress)));
+      setCloudOffline(false);
+      realtime.connect(authToken);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearStoredAuthToken();
+        setAuthToken(null);
+        setCurrentUserId(0);
+        setIsAdmin(false);
+        setCloudOffline(false);
+        setShowAuthScreen(true);
+      } else {
+        setCloudOffline(true);
+      }
+    } finally {
+      setRetryingSync(false);
+    }
+  }, [authToken, cloudConfigured, realProgress, realtime]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      if (authToken && cloudConfigured) {
+        void retryCloudSync();
+      }
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [authToken, cloudConfigured, retryCloudSync]);
+
   const mutateProgress = useCallback(
     (updater: (prev: UserProgressSnapshot) => UserProgressSnapshot) => {
       setRealProgress((prev) => {
@@ -346,13 +403,18 @@ export function App() {
         if (authToken && cloudConfigured) {
           pushProgressToCloud(authToken, saved)
             .then((cloudRes) => {
+              setCloudOffline(false);
               setRealProgress((curr) =>
                 curr.saveRevision <= cloudRes.progress.saveRevision
                   ? saveProgressToVault(mergeProgressSnapshots(curr, cloudRes.progress))
                   : curr
               );
             })
-            .catch(() => {});
+            .catch((err) => {
+              if (!(err instanceof ApiError && err.status === 401)) {
+                setCloudOffline(true);
+              }
+            });
         }
         return saved;
       });
@@ -682,6 +744,26 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[var(--milo-bg)] text-[var(--milo-text)]">
+      {cloudOffline && (
+        <div className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs font-bold text-amber-200 backdrop-blur-md">
+          <div className="flex items-center gap-2">
+            <WifiOff className="h-4 w-4 shrink-0 text-amber-400" />
+            <span>
+              Offline / Network Restricted — Courses, Lessons &amp; Solo Arcade work normally and
+              save locally until cloud reconnects.
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={retryingSync}
+            onClick={() => void retryCloudSync()}
+            className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-3 py-1 text-[11px] font-extrabold text-slate-950 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3 w-3 ${retryingSync ? 'animate-spin' : ''}`} />
+            {retryingSync ? 'Syncing…' : 'Retry Sync'}
+          </button>
+        </div>
+      )}
       {showCourseModal && (
         <CourseSchoolModal
           courses={courses}

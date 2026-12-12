@@ -165,6 +165,30 @@ export function FriendlyChat({
     };
   }, [authToken, target]);
 
+  // Fallback HTTP polling every 4s when WebSocket is blocked (e.g., strict school WiFi)
+  useEffect(() => {
+    if (!authToken || wsStatus === 'connected') return;
+    const poll = window.setInterval(() => {
+      const req =
+        target.kind === 'lounge'
+          ? fetchChatMessages(authToken, { channel: 'lounge' })
+          : target.kind === 'group'
+            ? fetchChatMessages(authToken, { channel: 'group', groupId: target.groupId })
+            : fetchChatMessages(authToken, {
+                channel: 'dm',
+                friendUserId: target.friendUserId,
+              });
+      req
+        .then((rows) => {
+          const now = Date.now();
+          setNowMs(now);
+          setMessages(rows.filter((m) => (m.expiresAt ?? m.createdAt + CHAT_TTL_MS) > now));
+        })
+        .catch(() => {});
+    }, 4000);
+    return () => window.clearInterval(poll);
+  }, [authToken, wsStatus, target]);
+
   useEffect(() => {
     const unsub = realtime.subscribe((ev) => {
       if (ev.type === 'chat:message' && ev.message) {

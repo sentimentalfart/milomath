@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Flame,
   Play,
   Plus,
@@ -25,6 +27,12 @@ import type {
 import { CHARACTER_FRAMES } from '../MiloAvatar';
 
 const QUICK_REACTIONS = ['🔥 Nice!', '🚀 Fast!', '🧠 Big Brain!', '👏 GG!', '❄️ Cool!'];
+
+interface RoadProp {
+  z: number; // 1.0 = far horizon -> 0.0 = player car depth
+  lane: number; // 0..3
+  kind: 'coin' | 'cone' | 'boost';
+}
 
 export function MathGrandPrix({
   units,
@@ -73,6 +81,8 @@ export function MathGrandPrix({
   const [feedback, setFeedback] = useState<'none' | 'correct' | 'wrong'>('none');
   const [claimedReward, setClaimedReward] = useState(false);
   const [soloAiProgress, setSoloAiProgress] = useState([0, 0, 0]);
+  const [playerLane, setPlayerLane] = useState(1);
+  const [mphDisplay, setMphDisplay] = useState(145);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const displayedRooms = rooms ?? publicRooms;
@@ -102,6 +112,16 @@ export function MathGrandPrix({
 
   const racersRef = useRef(racersForCanvas);
   const streakRef = useRef(streak);
+  const nitroRef = useRef(nitroArmed);
+  const laneRef = useRef(playerLane);
+  const roadStateRef = useRef({
+    laneFloat: 1,
+    props: [] as RoadProp[],
+    spawnCd: 0.4,
+    flashColor: '' as string,
+    flashLife: 0,
+    boostSec: 0,
+  });
 
   useEffect(() => {
     racersRef.current = racersForCanvas;
@@ -111,7 +131,36 @@ export function MathGrandPrix({
     streakRef.current = streak;
   }, [streak]);
 
-  // 60fps Animated Highway Track Canvas
+  useEffect(() => {
+    nitroRef.current = nitroArmed;
+  }, [nitroArmed]);
+
+  useEffect(() => {
+    laneRef.current = playerLane;
+  }, [playerLane]);
+
+  const steerLane = useCallback((delta: number) => {
+    setPlayerLane((l) => Math.max(0, Math.min(3, l + delta)));
+  }, []);
+
+  // Keyboard Steering (A/D or ArrowLeft/ArrowRight)
+  useEffect(() => {
+    if (!activeRoom && !soloRace) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === 'ArrowLeft' || e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        steerLane(-1);
+      } else if (e.key === 'ArrowRight' || e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        steerLane(1);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeRoom, soloRace, steerLane]);
+
+  // 60fps OutRun 3D Synthwave Highway Canvas
   useEffect(() => {
     if (!activeRoom && !soloRace) return;
     const canvas = canvasRef.current;
@@ -119,56 +168,231 @@ export function MathGrandPrix({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const CW = 720;
+    const CH = 260;
     let raf = 0;
-    let dashOffset = 0;
+    let scrollZ = 0;
     let last = performance.now();
+    let mphTick = 0;
 
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      dashOffset = (dashOffset + dt * (110 + streakRef.current * 45)) % 48;
 
-      ctx.fillStyle = '#090d1f';
-      ctx.fillRect(0, 0, 640, 200);
+      const rs = roadStateRef.current;
+      if (rs.boostSec > 0) rs.boostSec = Math.max(0, rs.boostSec - dt);
+      if (rs.flashLife > 0) rs.flashLife = Math.max(0, rs.flashLife - dt * 2.5);
 
-      // Finish line checkerboard
-      for (let row = 0; row < 20; row += 1) {
-        ctx.fillStyle = row % 2 === 0 ? '#f8fafc' : '#1e293b';
-        ctx.fillRect(580, row * 10, 12, 10);
+      const hasHyper = streakRef.current >= 2 || nitroRef.current || rs.boostSec > 0;
+      const speedFactor = hasHyper ? 1.75 : 1.0 + streakRef.current * 0.14;
+      scrollZ = (scrollZ + dt * 2.2 * speedFactor) % 1;
+
+      rs.laneFloat += (laneRef.current - rs.laneFloat) * Math.min(1, dt * 14);
+
+      // Spawn road coins, boost pads & cones
+      rs.spawnCd -= dt * speedFactor;
+      if (rs.spawnCd <= 0) {
+        rs.spawnCd = 0.52 + Math.random() * 0.35;
+        const rRoll = Math.random();
+        rs.props.push({
+          z: 1.0,
+          lane: Math.floor(Math.random() * 4),
+          kind: rRoll > 0.72 ? 'cone' : rRoll > 0.56 ? 'boost' : 'coin',
+        });
       }
 
-      // Lanes & racing cars
-      const list = racersRef.current;
-      for (let i = 0; i < 4; i += 1) {
-        const y = 26 + i * 44;
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([24, 24]);
-        ctx.lineDashOffset = dashOffset;
-        ctx.beginPath();
-        ctx.moveTo(0, y + 22);
-        ctx.lineTo(640, y + 22);
-        ctx.stroke();
-        ctx.setLineDash([]);
+      // Move road objects & check collisions with car
+      for (let i = rs.props.length - 1; i >= 0; i -= 1) {
+        const pr = rs.props[i];
+        pr.z -= dt * 0.65 * speedFactor;
+        if (pr.z <= 0.13 && pr.z >= 0.03 && Math.abs(pr.lane - rs.laneFloat) < 0.45) {
+          rs.props.splice(i, 1);
+          if (pr.kind === 'coin') {
+            soundFx.playGemCollect();
+            setScore((s) => s + 25);
+            rs.flashColor = 'rgba(250, 204, 21, 0.25)';
+            rs.flashLife = 0.7;
+          } else if (pr.kind === 'boost') {
+            soundFx.playNitro();
+            rs.boostSec = 2.4;
+            setScore((s) => s + 45);
+            rs.flashColor = 'rgba(56, 189, 248, 0.28)';
+            rs.flashLife = 0.8;
+          } else if (hasHyper) {
+            // Hyper Nitro smashes cones for bonus points!
+            setScore((s) => s + 15);
+            rs.flashColor = 'rgba(56, 189, 248, 0.2)';
+            rs.flashLife = 0.5;
+          } else {
+            soundFx.playShieldBreak();
+            setScore((s) => Math.max(0, s - 20));
+            rs.flashColor = 'rgba(239, 68, 68, 0.3)';
+            rs.flashLife = 0.8;
+          }
+          continue;
+        }
+        if (pr.z < -0.05) rs.props.splice(i, 1);
+      }
 
-        const r = list[i];
-        if (!r) continue;
-        const x = 36 + Math.min(1, r.pct) * 532;
-        if (i === 0 && streakRef.current >= 2) {
-          ctx.fillStyle = '#38bdf8';
+      mphTick += dt;
+      if (mphTick >= 0.12) {
+        mphTick = 0;
+        setMphDisplay(Math.round(135 * speedFactor + Math.sin(now * 0.01) * 4));
+      }
+
+      // 1. Synthwave Sky & Glowing Horizon Sun
+      const sky = ctx.createLinearGradient(0, 0, 0, 108);
+      sky.addColorStop(0, '#09071a');
+      sky.addColorStop(1, '#3b0764');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, CW, 108);
+
+      const sunY = 82;
+      const sunGrad = ctx.createLinearGradient(0, sunY - 40, 0, sunY + 30);
+      sunGrad.addColorStop(0, '#fde047');
+      sunGrad.addColorStop(1, '#f43f5e');
+      ctx.fillStyle = sunGrad;
+      ctx.beginPath();
+      ctx.arc(CW / 2, sunY, 38, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Horizon silhouettes
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 102, CW, CH - 102);
+
+      // 2. 3D Perspective Road Trapezoid
+      const horizonY = 104;
+      const topHalfW = 72;
+      const botHalfW = 310;
+      const roadXAtZ = (z: number, laneCenter: number) => {
+        const depth = 1 - z; // 0 at horizon, 1 at bottom
+        const halfW = topHalfW + (botHalfW - topHalfW) * depth;
+        const laneNorm = (laneCenter - 1.5) / 2; // -0.75..+0.75
+        return CW / 2 + laneNorm * halfW;
+      };
+      const roadYAtZ = (z: number) => horizonY + (CH - horizonY) * Math.pow(1 - z, 1.35);
+
+      ctx.fillStyle = '#1e1b4b';
+      ctx.beginPath();
+      ctx.moveTo(CW / 2 - topHalfW, horizonY);
+      ctx.lineTo(CW / 2 + topHalfW, horizonY);
+      ctx.lineTo(CW / 2 + botHalfW, CH);
+      ctx.lineTo(CW / 2 - botHalfW, CH);
+      ctx.closePath();
+      ctx.fill();
+
+      // Glowing Neon Road Borders
+      ctx.strokeStyle = hasHyper ? '#38bdf8' : '#ec4899';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(CW / 2 - topHalfW, horizonY);
+      ctx.lineTo(CW / 2 - botHalfW, CH);
+      ctx.moveTo(CW / 2 + topHalfW, horizonY);
+      ctx.lineTo(CW / 2 + botHalfW, CH);
+      ctx.stroke();
+
+      // 3D Lane Dividers & Perspective Stripes
+      for (let strip = 0; strip < 10; strip += 1) {
+        const zA = (strip / 10 + (1 - scrollZ) * 0.1) % 1;
+        const zB = Math.min(1, zA + 0.045);
+        const yA = roadYAtZ(zA);
+        const yB = roadYAtZ(zB);
+        ctx.strokeStyle = 'rgba(186, 230, 253, 0.35)';
+        ctx.lineWidth = Math.max(1, (1 - zA) * 3.5);
+        for (const div of [0.5, 1.5, 2.5]) {
           ctx.beginPath();
-          ctx.ellipse(x - 24, y, 16, 6, 0, 0, Math.PI * 2);
+          ctx.moveTo(roadXAtZ(zA, div), yA);
+          ctx.lineTo(roadXAtZ(zB, div), yB);
+          ctx.stroke();
+        }
+      }
+
+      // Draw Road Objects sorted far->near
+      const sortedProps = [...rs.props].sort((a, b) => b.z - a.z);
+      for (const pr of sortedProps) {
+        if (pr.z < 0.02 || pr.z > 0.98) continue;
+        const px = roadXAtZ(pr.z, pr.lane);
+        const py = roadYAtZ(pr.z);
+        const scale = 0.28 + (1 - pr.z) * 0.95;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.scale(scale, scale);
+        if (pr.kind === 'coin') {
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(0, -10, 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#713f12';
+          ctx.font = 'bold 11px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('★', 0, -6);
+        } else if (pr.kind === 'boost') {
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(-16, -6, 32, 10);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('⚡', 0, 2);
+        } else {
+          ctx.fillStyle = '#f97316';
+          ctx.beginPath();
+          ctx.moveTo(0, -22);
+          ctx.lineTo(12, 0);
+          ctx.lineTo(-12, 0);
+          ctx.closePath();
           ctx.fill();
         }
+        ctx.restore();
+      }
+
+      // Player Supercar in Foreground
+      const carX = roadXAtZ(0.08, rs.laneFloat);
+      const carY = CH - 34;
+      ctx.save();
+      ctx.translate(carX, carY);
+      if (hasHyper) {
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.75)';
+        ctx.beginPath();
+        ctx.ellipse(-12, 14, 7, 14 + Math.sin(now * 0.05) * 4, 0, 0, Math.PI * 2);
+        ctx.ellipse(12, 14, 7, 14 + Math.sin(now * 0.05) * 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#0284c7';
+      ctx.beginPath();
+      ctx.moveTo(-26, 8);
+      ctx.lineTo(-20, -14);
+      ctx.lineTo(20, -14);
+      ctx.lineTo(26, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-15, -11, 30, 9);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(-22, 3, 10, 4);
+      ctx.fillRect(12, 3, 10, 4);
+      ctx.restore();
+
+      // Top Mini-Progress Tracker Bar (All 4 Racers)
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+      ctx.fillRect(14, 10, CW - 28, 34);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+      ctx.strokeRect(14, 10, CW - 28, 34);
+      const list = racersRef.current;
+      list.forEach((r, idx) => {
+        const px = 30 + Math.min(1, r.pct) * (CW - 88);
         ctx.fillStyle = r.color;
-        ctx.fillRect(x - 18, y - 10, 38, 20);
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(x - 6, y - 6, 14, 12);
-        ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 11px sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText(r.name, 12, y - 13);
+        ctx.beginPath();
+        ctx.arc(px, 27, idx === 0 ? 7 : 5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      if (rs.flashLife > 0) {
+        ctx.fillStyle = rs.flashColor;
+        ctx.fillRect(0, 0, CW, CH);
       }
     };
 
@@ -275,6 +499,7 @@ export function MathGrandPrix({
       await onSpendGems(15, 'Grand Prix Nitro Booster');
       soundFx.playNitro();
       setNitroArmed(true);
+      roadStateRef.current.boostSec = 4;
       setScore((s) => s + 150);
     } catch (err) {
       setRoomError(err instanceof Error ? err.message : 'Need 15 Gems!');
@@ -299,8 +524,12 @@ export function MathGrandPrix({
       setCorrectCount(nextCorrect);
       setScore(nextScore);
       setFeedback(ok ? 'correct' : 'wrong');
-      if (ok) soundFx.playNitro();
-      else soundFx.playShieldBreak();
+      if (ok) {
+        soundFx.playNitro();
+        roadStateRef.current.boostSec = 2.0;
+      } else {
+        soundFx.playShieldBreak();
+      }
 
       if (activeRoom) {
         const nextAnswered = cursor + 1;
@@ -347,6 +576,9 @@ export function MathGrandPrix({
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono-math rounded-full bg-purple-500/20 px-3 py-1 text-xs font-extrabold text-purple-200">
+              {mphDisplay} MPH
+            </span>
             {activeRoom && (
               <span className="font-mono-math rounded-full border border-cyan-500/50 bg-cyan-500/15 px-3 py-1 text-xs font-extrabold text-cyan-300">
                 CODE: {activeRoom.code}
@@ -364,9 +596,30 @@ export function MathGrandPrix({
           </div>
         </div>
 
-        {/* Animated Highway Canvas */}
-        <div className="overflow-hidden rounded-3xl border-2 border-[#38BDF8]/40 bg-[#090d1f] shadow-xl">
-          <canvas ref={canvasRef} width={640} height={200} className="block h-auto w-full" />
+        {/* 3D OutRun Synthwave Highway Canvas + Steer Controls */}
+        <div className="space-y-2">
+          <div className="overflow-hidden rounded-3xl border-2 border-[#38BDF8]/40 bg-[#09071a] shadow-2xl">
+            <canvas ref={canvasRef} width={720} height={260} className="block h-auto w-full" />
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => steerLane(-1)}
+              className="milo-tactile-btn flex flex-1 items-center justify-center gap-1 rounded-xl border-b-4 border-slate-700 bg-[var(--milo-surface)] py-2 text-xs font-extrabold"
+            >
+              <ChevronLeft className="h-4 w-4" /> Steer Left (A / ←)
+            </button>
+            <span className="hidden text-[11px] font-bold text-[var(--milo-text-muted)] sm:inline">
+              Grab ★ Coins &amp; ⚡ Pads, Dodge Cones!
+            </span>
+            <button
+              type="button"
+              onClick={() => steerLane(1)}
+              className="milo-tactile-btn flex flex-1 items-center justify-center gap-1 rounded-xl border-b-4 border-slate-700 bg-[var(--milo-surface)] py-2 text-xs font-extrabold"
+            >
+              Steer Right (D / →) <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {activeRoom?.status === 'lobby' && (
@@ -519,7 +772,7 @@ export function MathGrandPrix({
           <ArrowLeft className="h-4 w-4" /> Back to Arcade
         </button>
         <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#38BDF8]">
-          <Flame className="h-4 w-4 text-orange-400" /> Turbo Math Grand Prix
+          <Flame className="h-4 w-4 text-orange-400" /> Turbo Neon Highway
         </span>
       </div>
 
@@ -578,7 +831,7 @@ export function MathGrandPrix({
             onClick={handleStartSoloGrandPrix}
             className="milo-tactile-btn inline-flex items-center gap-2 rounded-2xl border-b-4 border-[#059669] bg-[#10B981] px-5 py-3 text-xs font-extrabold text-white"
           >
-            <Users className="h-4 w-4" /> Solo Nitro vs 3 AI Racers
+            <Users className="h-4 w-4" /> Solo Neon Highway vs 3 AI
           </button>
         </div>
       </div>
@@ -615,7 +868,7 @@ export function MathGrandPrix({
 
         {displayedRooms.length === 0 ? (
           <p className="text-xs text-[var(--milo-text-muted)]">
-            No live tracks open right now—host a friend race or run Solo Nitro above!
+            No live tracks open right now—host a friend race or run Solo Neon Highway above!
           </p>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">

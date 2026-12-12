@@ -20,9 +20,10 @@ afterAll(() => {
 });
 
 describe('MiloMath Hardened Backend API', () => {
-  it('returns ok on /api/health', async () => {
+  it('returns ok and cross-origin CORP header on /api/health', async () => {
     const res = await request(app).get('/api/health');
     expect(res.status).toBe(200);
+    expect(res.headers['cross-origin-resource-policy']).toBe('cross-origin');
     expect(res.body).toEqual({ ok: true });
   });
 
@@ -168,6 +169,19 @@ describe('MiloMath Hardened Backend API', () => {
       });
     expect(scoreRes.status).toBe(200);
     expect(scoreRes.body.bestScore).toBe(7450);
+
+    const swarmScoreRes = await request(app)
+      .post('/api/arcade/score')
+      .set('Authorization', `Bearer ${alphaToken}`)
+      .send({
+        gameId: 'neon_survivors',
+        score: 3250,
+        revivesCompleted: 1,
+        earnedXp: 25,
+        earnedGems: 15,
+      });
+    expect(swarmScoreRes.status).toBe(200);
+    expect(swarmScoreRes.body.bestScore).toBe(3250);
 
     const buyFish = await request(app)
       .post('/api/shop/purchase')
