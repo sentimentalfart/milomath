@@ -2,6 +2,7 @@ import type { UserProgressSnapshot, WaygroundGameProgress } from '../types/model
 
 const LOCAL_CACHE_KEY = 'milomath_vault_v1';
 const AUTH_TOKEN_KEY = 'milomath_auth_token_v1';
+export const ARCADE_STREAK_MATH_TARGET = 5;
 
 export function courseIdForAge(age: number): string {
   const clean = Math.max(5, Math.min(99, Math.round(Number(age) || 13)));
@@ -94,6 +95,8 @@ export function createDefaultProgressSnapshot(now: Date = new Date()): UserProgr
     accountUsername: null,
     gamerUsername: null,
     learnerAge: null,
+    arcadeMathSolvedToday: 0,
+    arcadeMathStreakEpochDay: today,
     waygroundStats: {},
     ownedItems: ['midnight_cobalt', 'milo_classic', 'fish_clown'],
     equippedThemeId: 'midnight_cobalt',
@@ -209,6 +212,8 @@ export function sanitizeSnapshot(
       Number(raw.learnerAge) <= 99
         ? Math.round(Number(raw.learnerAge))
         : null,
+    arcadeMathSolvedToday: Math.max(0, Math.round(Number(raw.arcadeMathSolvedToday) || 0)),
+    arcadeMathStreakEpochDay: Math.max(0, Math.round(Number(raw.arcadeMathStreakEpochDay) || 0)),
     waygroundStats: (() => {
       const src =
         raw.waygroundStats && typeof raw.waygroundStats === 'object' ? raw.waygroundStats : {};
@@ -342,6 +347,17 @@ export function mergeProgressSnapshots(
     hasCompletedOnboarding: current.hasCompletedOnboarding || incoming.hasCompletedOnboarding,
     gamerUsername: incoming.gamerUsername || current.gamerUsername || null,
     learnerAge: incoming.learnerAge ?? current.learnerAge ?? null,
+    arcadeMathStreakEpochDay: Math.max(
+      current.arcadeMathStreakEpochDay || 0,
+      incoming.arcadeMathStreakEpochDay || 0
+    ),
+    arcadeMathSolvedToday: (() => {
+      const cDay = current.arcadeMathStreakEpochDay || 0;
+      const iDay = incoming.arcadeMathStreakEpochDay || 0;
+      if (iDay > cDay) return incoming.arcadeMathSolvedToday || 0;
+      if (cDay > iDay) return current.arcadeMathSolvedToday || 0;
+      return Math.max(current.arcadeMathSolvedToday || 0, incoming.arcadeMathSolvedToday || 0);
+    })(),
     waygroundStats: (() => {
       const merged: Record<string, WaygroundGameProgress> = { ...(current.waygroundStats || {}) };
       for (const [k, v] of Object.entries(incoming.waygroundStats || {})) {

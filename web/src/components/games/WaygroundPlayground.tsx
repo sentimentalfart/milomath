@@ -99,6 +99,7 @@ export function WaygroundPlayground({
   realtime,
   userGems,
   onSaveStat,
+  onMathSolved,
   onCreditRewards,
   onSpendGems,
   onExit,
@@ -112,6 +113,7 @@ export function WaygroundPlayground({
   realtime: MiloRealtimeClient;
   userGems: number;
   onSaveStat: (gameId: WaygroundModeId, nextStat: WaygroundGameProgress) => void;
+  onMathSolved?: (count?: number) => void;
   onCreditRewards: (
     gameId: WaygroundModeId,
     payload: { score: number; revivesCompleted: number; earnedXp: number; earnedGems: number }
@@ -259,6 +261,7 @@ export function WaygroundPlayground({
     }
 
     soundFx.playSuccess();
+    onMathSolved?.(1);
     const nextStreak = streak + 1;
     const nextSolved = solvedInRun + 1;
     const totalSolvedAll = curSaved.totalSolved + 1;

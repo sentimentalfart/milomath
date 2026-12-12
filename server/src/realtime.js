@@ -292,6 +292,28 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
     return list ? [...list] : [];
   }
 
+  function getAcceptedFriendIds(userId) {
+    const rows = db
+      .prepare(
+        `SELECT requester_id, addressee_id FROM friendships
+         WHERE status = 'accepted' AND (requester_id = ? OR addressee_id = ?)`
+      )
+      .all(userId, userId);
+    const ids = new Set();
+    for (const r of rows) {
+      ids.add(r.requester_id === userId ? r.addressee_id : r.requester_id);
+    }
+    return ids;
+  }
+
+  function getFriendsFeedMessages(userId) {
+    const now = Date.now();
+    pruneVolatileChats(now);
+    const allFeed = volatileChats.get('friends_feed') || [];
+    const friendIds = getAcceptedFriendIds(userId);
+    return allFeed.filter((m) => m.senderId === userId || friendIds.has(m.senderId));
+  }
+
   function purgeChannelMessages(channelKey) {
     volatileChats.delete(channelKey);
   }
@@ -301,11 +323,17 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
     pruneVolatileChats(now);
 
     const normalizedChannel =
-      channel === 'dm' ? 'dm' : channel === 'group' ? 'group' : 'lounge';
+      channel === 'dm'
+        ? 'dm'
+        : channel === 'group'
+          ? 'group'
+          : channel === 'friends'
+            ? 'friends'
+            : 'lounge';
     let recipientId = null;
     let resolvedGroupId = null;
     let groupMemberIds = null;
-    let channelKey = 'lounge';
+    let channelKey = normalizedChannel === 'friends' ? 'friends_feed' : 'lounge';
 
     if (normalizedChannel === 'dm') {
       recipientId = Number(friendUserId);
@@ -376,6 +404,12 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
       });
     } else if (normalizedChannel === 'group') {
       broadcastUsers(groupMemberIds || [senderProfile.userId], {
+        type: 'chat:message',
+        message: outgoingMsg,
+      });
+    } else if (normalizedChannel === 'friends') {
+      const friendIds = getAcceptedFriendIds(senderProfile.userId);
+      broadcastUsers([senderProfile.userId, ...friendIds], {
         type: 'chat:message',
         message: outgoingMsg,
       });
@@ -2069,6 +2103,7 @@ export function createRealtimeHub({ db, allowedOrigins = [] }) {
     getOverview,
     relayChatMessage,
     getVolatileChatMessages,
+    getFriendsFeedMessages,
     purgeChannelMessages,
     pruneVolatileChats,
   };

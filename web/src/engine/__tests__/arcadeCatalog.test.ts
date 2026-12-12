@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   ARCADE_CATALOG,
+  DEFAULT_TRENDING_ORDER,
   TOTAL_ARCADE_GAMES,
   getCatalogEntry,
   recommendGamesFromQuiz,
 } from '../arcadeCatalog';
-import { ageDifficultyLabel, courseIdForAge } from '../storage';
+import { evaluateReefAnswer, MINILLION_CATEGORIES, REEF_CATEGORIES } from '../reefPrompts';
+import { ARCADE_STREAK_MATH_TARGET, ageDifficultyLabel, courseIdForAge } from '../storage';
 
 describe('arcadeCatalog', () => {
   it('contains at least 122 total playable games with valid unique slugs and iframe paths', () => {
@@ -65,5 +67,22 @@ describe('arcadeCatalog', () => {
     });
     expect(strategyBoard).toHaveLength(6);
     expect(strategyBoard.some((r) => r.id === 'math_othello' || r.id === 'math_chess')).toBe(true);
+  });
+
+  it('includes Opposite Day & Minillion in trending, supports Krillion/Minillion fuzzy trivia & streak target', () => {
+    expect(TOTAL_ARCADE_GAMES).toBeGreaterThanOrEqual(124);
+    expect(DEFAULT_TRENDING_ORDER).toContain('opposite_day');
+    expect(DEFAULT_TRENDING_ORDER).toContain('minillion');
+    expect(ARCADE_STREAK_MATH_TARGET).toBe(5);
+
+    const mobCat = MINILLION_CATEGORIES.find((c) => c.id === 'mc_mobs')!;
+    expect(mobCat).toBeDefined();
+    expect(evaluateReefAnswer(mobCat, 'zombie').tier).toBe('common');
+    expect(evaluateReefAnswer(mobCat, 'axolotol').tier).toBe('rare'); // typo tolerance
+    expect(evaluateReefAnswer(mobCat, 'sniffer').tier).toBe('abyssal');
+
+    const fastFood = REEF_CATEGORIES.find((c) => c.id === 'fast_food')!;
+    expect(fastFood).toBeDefined();
+    expect(evaluateReefAnswer(fastFood, 'culvers').tier).toBe('rare');
   });
 });

@@ -405,6 +405,7 @@ export async function fetchChatMessages(
   token: string,
   opts:
     | { channel: 'lounge' }
+    | { channel: 'friends' }
     | { channel: 'dm'; friendUserId: number }
     | { channel: 'group'; groupId: number }
 ): Promise<ChatMessageItem[]> {
@@ -413,7 +414,9 @@ export async function fetchChatMessages(
       ? `channel=dm&friendUserId=${opts.friendUserId}`
       : opts.channel === 'group'
         ? `channel=group&groupId=${opts.groupId}`
-        : 'channel=lounge';
+        : opts.channel === 'friends'
+          ? 'channel=friends'
+          : 'channel=lounge';
   const res = await apiJson<{ messages: ChatMessageItem[] }>(`/api/chat/messages?${qs}`, {
     token,
   });
@@ -423,7 +426,7 @@ export async function fetchChatMessages(
 export async function sendChatMessageRest(
   token: string,
   payload: {
-    channel: 'lounge' | 'dm' | 'group';
+    channel: 'lounge' | 'friends' | 'dm' | 'group';
     friendUserId?: number;
     groupId?: number;
     text: string;

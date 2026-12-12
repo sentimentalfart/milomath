@@ -326,6 +326,12 @@ function mergeProgressHardened(existingRaw, incomingRaw) {
       }
       return merged;
     })(),
+    arcadeMathSolvedToday: Number.isFinite(Number(incoming.arcadeMathSolvedToday))
+      ? Math.min(500, Math.max(0, Math.round(Number(incoming.arcadeMathSolvedToday))))
+      : Math.max(0, Number(existing.arcadeMathSolvedToday) || 0),
+    arcadeMathStreakEpochDay: Number.isFinite(Number(incoming.arcadeMathStreakEpochDay))
+      ? Math.min(100_000, Math.max(0, Math.round(Number(incoming.arcadeMathStreakEpochDay))))
+      : Math.max(0, Number(existing.arcadeMathStreakEpochDay) || 0),
     dailyGoalMinutes: Number.isFinite(Number(incoming.dailyGoalMinutes))
       ? Math.min(60, Math.max(5, Math.round(Number(incoming.dailyGoalMinutes))))
       : existing.dailyGoalMinutes,
@@ -1594,8 +1600,23 @@ export function createApp({ dbPath } = {}) {
 
   app.get('/api/chat/messages', noStore, requireAuth, (req, res) => {
     const channel =
-      req.query.channel === 'dm' ? 'dm' : req.query.channel === 'group' ? 'group' : 'lounge';
+      req.query.channel === 'dm'
+        ? 'dm'
+        : req.query.channel === 'group'
+          ? 'group'
+          : req.query.channel === 'friends'
+            ? 'friends'
+            : 'lounge';
     let channelKey = 'lounge';
+
+    if (channel === 'friends') {
+      const messages = realtimeHub.getFriendsFeedMessages(req.userRow.id);
+      return res.json({
+        channel: 'friends',
+        ttlMs: 3_600_000,
+        messages,
+      });
+    }
 
     if (channel === 'dm') {
       const friendId = Number(req.query.friendUserId);
@@ -1638,7 +1659,13 @@ export function createApp({ dbPath } = {}) {
 
   app.post('/api/chat/send', noStore, requireAuth, chatLimiter, (req, res) => {
     const channel =
-      req.body?.channel === 'dm' ? 'dm' : req.body?.channel === 'group' ? 'group' : 'lounge';
+      req.body?.channel === 'dm'
+        ? 'dm'
+        : req.body?.channel === 'group'
+          ? 'group'
+          : req.body?.channel === 'friends'
+            ? 'friends'
+            : 'lounge';
     const mod = moderateChatMessage(req.body?.text);
     if (!mod.ok) {
       return res.status(400).json({ error: mod.reason });

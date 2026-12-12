@@ -27,7 +27,7 @@ import {
 } from '../engine/arcadeCatalog';
 import { fetchArcadeOverview, fetchGameLeaderboard, submitArcadeScore } from '../engine/apiClient';
 import type { MiloRealtimeClient, WsConnectionStatus } from '../engine/realtimeClient';
-import { ageDifficultyLabel } from '../engine/storage';
+import { ARCADE_STREAK_MATH_TARGET, ageDifficultyLabel, getLocalEpochDay } from '../engine/storage';
 import type {
   ArcadeGameId,
   ArcadeOverview,
@@ -41,6 +41,7 @@ import { DeepReefGame } from '../components/games/DeepReefGame';
 import { MathChess } from '../components/games/MathChess';
 import { MathOthello } from '../components/games/MathOthello';
 import { OpenSourceGameHost } from '../components/games/OpenSourceGameHost';
+import { OppositeDayGame } from '../components/games/OppositeDayGame';
 import {
   WAYGROUND_MODES,
   WaygroundPlayground,
@@ -94,6 +95,7 @@ export function ArcadePage({
   realtime,
   wsStatus,
   initialMode = 'hub',
+  onRecordArcadeMathSolve,
   onUpdateArcadeProfile,
   onSaveWaygroundStat,
   onSpendGems,
@@ -110,6 +112,7 @@ export function ArcadePage({
   realtime: MiloRealtimeClient;
   wsStatus: WsConnectionStatus;
   initialMode?: ActiveGameMode;
+  onRecordArcadeMathSolve?: (count?: number) => void;
   onUpdateArcadeProfile?: (gamerUsername: string, learnerAge: number | null) => void;
   onSaveWaygroundStat?: (gameId: WaygroundModeId, nextStat: WaygroundGameProgress) => void;
   onSpendGems: (amount: number, reason: string) => Promise<void>;
@@ -233,6 +236,24 @@ export function ArcadePage({
           live: liveCounts[id] ?? 0,
         };
       }
+      if (id === 'opposite_day') {
+        return {
+          id,
+          title: 'Opposite Day',
+          emoji: '🙃',
+          badge: 'NEW · 12 LEVELS',
+          live: liveCounts['opposite_day'] ?? 0,
+        };
+      }
+      if (id === 'minillion') {
+        return {
+          id,
+          title: 'Minillion (Minecraft)',
+          emoji: '⛏️',
+          badge: 'NEW · MINECRAFT',
+          live: liveCounts['minillion'] ?? 0,
+        };
+      }
       if (id === 'math_othello') {
         return {
           id,
@@ -275,17 +296,17 @@ export function ArcadePage({
     const counts: Record<ArcadeCategory, number> = {
       all: TOTAL_ARCADE_GAMES,
       trending: DEFAULT_TRENDING_ORDER.length,
-      new_releases: 6 + ARCADE_CATALOG.filter((g) => g.isNew).length,
-      online_bots: 8 + ARCADE_CATALOG.filter((g) => g.hasBots).length,
+      new_releases: 8 + ARCADE_CATALOG.filter((g) => g.isNew).length,
+      online_bots: 9 + ARCADE_CATALOG.filter((g) => g.hasBots).length,
       wayground: WAYGROUND_MODES.length,
-      featured: 3 + ARCADE_CATALOG.filter((g) => g.featured).length,
+      featured: 5 + ARCADE_CATALOG.filter((g) => g.featured).length,
       io_action: 0,
       arcade_classics: 0,
       sports_racing: 0,
       physics_3d: 0,
-      puzzles_math: 0,
+      puzzles_math: 2, // Opposite Day + Minillion
       board_card: 1, // includes Math Othello
-      multiplayer: 8,
+      multiplayer: 9,
     };
     for (const g of ARCADE_CATALOG) {
       counts[g.category] += 1;
@@ -316,6 +337,24 @@ export function ArcadePage({
       matchesSearch([w.title, w.tagline, w.id, 'wayground playground 24/7 bots online'])
     );
   }, [category, matchesSearch]);
+
+  const showOppositeDay =
+    (category === 'all' ||
+      category === 'featured' ||
+      category === 'puzzles_math' ||
+      category === 'trending' ||
+      category === 'new_releases') &&
+    matchesSearch(['Opposite Day', 'opposite day troll platformer puzzle trap coolmath']);
+
+  const showMinillion =
+    (category === 'all' ||
+      category === 'featured' ||
+      category === 'puzzles_math' ||
+      category === 'multiplayer' ||
+      category === 'trending' ||
+      category === 'new_releases' ||
+      category === 'online_bots') &&
+    matchesSearch(['Minillion', 'minecraft mobs blocks biomes krillion trivia party']);
 
   const showOthello =
     (category === 'all' ||
@@ -402,7 +441,21 @@ export function ArcadePage({
     if (pick) setActiveMode(pick.id);
   };
 
-  if (activeMode === 'deep_reef') {
+  if (activeMode === 'opposite_day') {
+    return (
+      <OppositeDayGame
+        questionPool={questionPool}
+        gamerTag={effectiveGamerTag}
+        difficultyLabel={difficultyLabel}
+        authToken={authToken}
+        onMathSolved={onRecordArcadeMathSolve}
+        onCreditRewards={handleArcadeReward}
+        onExit={() => setActiveMode('hub')}
+      />
+    );
+  }
+
+  if (activeMode === 'deep_reef' || activeMode === 'minillion') {
     return (
       <DeepReefGame
         progress={{ ...progress, displayName: effectiveGamerTag }}
@@ -412,6 +465,8 @@ export function ArcadePage({
         realtime={realtime}
         initialPufferRooms={overview?.pufferRooms ?? []}
         dailyLeaderboard={leaderboards['deep_reef_daily'] ?? []}
+        initialSubMode={activeMode === 'minillion' ? 'minillion' : 'daily'}
+        onMathSolved={onRecordArcadeMathSolve}
         onSpendGems={onSpendGems}
         onPurchaseSkin={onPurchaseSkin}
         onEquipSkin={onEquipSkin}
@@ -438,6 +493,7 @@ export function ArcadePage({
         authToken={authToken}
         realtime={realtime}
         initialChessRooms={overview?.chessRooms}
+        onMathSolved={onRecordArcadeMathSolve}
         onSpendGems={onSpendGems}
         onCreditRewards={async (res) => {
           await handleArcadeReward({
@@ -461,6 +517,7 @@ export function ArcadePage({
         authToken={authToken}
         realtime={realtime}
         initialOthelloRooms={overview?.othelloRooms ?? []}
+        onMathSolved={onRecordArcadeMathSolve}
         onSpendGems={onSpendGems}
         onCreditRewards={async (res) => {
           await handleArcadeReward({
@@ -484,6 +541,7 @@ export function ArcadePage({
         authToken={authToken}
         realtime={realtime}
         userGems={progress.gems}
+        onMathSolved={onRecordArcadeMathSolve}
         onSaveStat={(gid, nextStat) => onSaveWaygroundStat?.(gid, nextStat)}
         onCreditRewards={async (gid, res) => {
           await handleArcadeReward({
@@ -524,6 +582,7 @@ export function ArcadePage({
         difficultyLabel={difficultyLabel}
         hasBots={activeCatalogGame.hasBots}
         multiplayerMode={activeCatalogGame.multiplayerMode}
+        onMathSolved={onRecordArcadeMathSolve}
         onLeaderboardUpdate={handleLeaderboardUpdate}
         onSpendGems={onSpendGems}
         onBonusReward={(xp, gems) => onLocalReward(xp, gems)}
@@ -552,9 +611,23 @@ export function ArcadePage({
   const visibleTotal =
     filteredGames.length +
     visibleWaygroundModes.length +
+    (showOppositeDay ? 1 : 0) +
+    (showMinillion ? 1 : 0) +
     (showOthello ? 1 : 0) +
     (showDeepReef ? 1 : 0) +
     (showMathChess ? 1 : 0);
+
+  const todayEpoch = getLocalEpochDay();
+  const arcadeSolvedToday =
+    progress.arcadeMathStreakEpochDay === todayEpoch
+      ? Number(progress.arcadeMathSolvedToday) || 0
+      : 0;
+  const arcadeStreakPct = Math.min(
+    100,
+    Math.round((arcadeSolvedToday / ARCADE_STREAK_MATH_TARGET) * 100)
+  );
+  const arcadeStreakDone =
+    arcadeSolvedToday >= ARCADE_STREAK_MATH_TARGET || progress.lastCompletedEpochDay === todayEpoch;
 
   return (
     <div className="space-y-5">
@@ -635,20 +708,41 @@ export function ArcadePage({
         </div>
       )}
 
-      {/* Studio Banner */}
-      <div className="milo-card flex flex-wrap items-center justify-between gap-4 rounded-3xl border-[#38BDF8]/40 p-5 sm:p-6">
-        <div>
-          <div className="inline-flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-cyan-400 uppercase">
-            <Gamepad2 className="h-4 w-4" />
-            MiloMath Arcade Studio • {TOTAL_ARCADE_GAMES} School-Safe Open-Source &amp; 24/7 Games
+      {/* Stitch Studio Hero Banner + Daily Arcade Math Streak Quest */}
+      <div className="milo-card space-y-4 rounded-3xl border-[#38BDF8]/45 bg-gradient-to-br from-[#2563EB]/15 via-[var(--milo-surface)] to-[var(--milo-surface)] p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-cyan-400 uppercase">
+              <Gamepad2 className="h-4 w-4" />
+              MiloMath Stitch Arcade Studio • {TOTAL_ARCADE_GAMES} Games
+            </div>
+            <h1 className="mt-1 text-xl font-extrabold sm:text-2xl">
+              Opposite Day, Krillion, Minillion &amp; Wayground 24/7
+            </h1>
+            <p className="mt-1 text-xs text-[var(--milo-text-secondary)]">
+              Solve {ARCADE_STREAK_MATH_TARGET} math problems in any Arcade game to extend your
+              Daily Streak automatically!
+            </p>
           </div>
-          <h1 className="mt-1 text-xl font-extrabold sm:text-2xl">
-            Real GitHub MIT Classics &amp; Wayground 24/7 Playground
-          </h1>
-          <p className="mt-1 text-xs text-[var(--milo-text-secondary)]">
-            Every game knows your Gamer Username, adapts math questions to your age difficulty, runs
-            continuous mid-game math checkpoints, and syncs online leaderboards!
-          </p>
+
+          <div className="min-w-[240px] rounded-2xl border border-amber-400/45 bg-amber-500/12 px-4 py-3">
+            <div className="flex items-center justify-between gap-2 text-xs font-extrabold text-amber-200">
+              <span>
+                {arcadeStreakDone
+                  ? '🔥 Daily Streak Secured Today!'
+                  : `🔥 Arcade Streak Quest: ${arcadeSolvedToday}/${ARCADE_STREAK_MATH_TARGET}`}
+              </span>
+              <span className="font-mono-math text-amber-300">
+                Streak: {progress.currentStreak}
+              </span>
+            </div>
+            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-900/90">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all duration-300"
+                style={{ width: `${arcadeStreakDone ? 100 : arcadeStreakPct}%` }}
+              />
+            </div>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -829,6 +923,70 @@ export function ArcadePage({
 
       {/* Game Grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {showOppositeDay && (
+          <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-amber-400/55 bg-gradient-to-br from-amber-950/60 to-transparent p-5">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-1 text-[10px] font-extrabold text-amber-300">
+                  NEW · 12 OPPOSITE LEVELS + MATH
+                </div>
+                {leaderboards['opposite_day']?.[0] && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-extrabold text-amber-300">
+                    <Trophy className="h-3 w-3" />{' '}
+                    {leaderboards['opposite_day'][0].bestScore.toLocaleString()}
+                  </span>
+                )}
+              </div>
+              <h2 className="flex items-center gap-2 text-lg font-extrabold">
+                <span>🙃</span> Opposite Day
+              </h2>
+              <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
+                Everything the narrator tells you is a lie! Invisible bridges, trampoline spikes,
+                flipped gravity, Secret Blue Cubes &amp; Truth Glasses math gates!
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveMode('opposite_day')}
+              className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#B45309] bg-[#F59E0B] px-4 py-2.5 text-xs font-extrabold text-slate-950"
+            >
+              Play Opposite Day
+            </button>
+          </div>
+        )}
+
+        {showMinillion && (
+          <div className="milo-card flex flex-col justify-between gap-4 rounded-3xl border-emerald-400/55 bg-gradient-to-br from-emerald-950/65 to-transparent p-5">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-extrabold text-emerald-300">
+                  NEW · MINECRAFT REVERSE TRIVIA
+                </div>
+                {leaderboards['minillion']?.[0] && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-extrabold text-emerald-300">
+                    <Trophy className="h-3 w-3" />{' '}
+                    {leaderboards['minillion'][0].bestScore.toLocaleString()}
+                  </span>
+                )}
+              </div>
+              <h2 className="flex items-center gap-2 text-lg font-extrabold">
+                <span>⛏️</span> Minillion (Minecraft)
+              </h2>
+              <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
+                Name the rarest Minecraft Mobs, Blocks, Biomes, Enchantments &amp; Items to dig from
+                Y=64 Grass down to The End + Redstone Math Boosts!
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveMode('minillion')}
+              className="milo-tactile-btn w-full rounded-2xl border-b-4 border-[#059669] bg-[#10B981] px-4 py-2.5 text-xs font-extrabold text-slate-950"
+            >
+              Mine in Minillion
+            </button>
+          </div>
+        )}
+
         {visibleWaygroundModes.map((wg) => {
           const stat = progress.waygroundStats?.[wg.id];
           const topScore = leaderboards[wg.id]?.[0];
@@ -918,8 +1076,9 @@ export function ArcadePage({
                 <span>🐡</span> Deep Reef Trivia
               </h2>
               <p className="text-xs leading-relaxed text-[var(--milo-text-secondary)]">
-                Find common, uncommon &amp; abyssal answers faster than the pressure gauge, play
-                Online + Reef Bots Puffer Party, and unlock Reef Fish Skins!
+                Krillion-style 24+ everyday categories (fast food, pizza, games, movies), rebuilt{' '}
+                <strong>Puffer Party</strong> bomb, <strong>Minillion</strong>,{' '}
+                <strong>Unlimited</strong> &amp; <strong>Themed Packs</strong>!
               </p>
             </div>
             <button

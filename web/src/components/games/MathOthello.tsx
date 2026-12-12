@@ -112,6 +112,7 @@ export function MathOthello({
   realtime,
   initialOthelloRooms = [],
   onSpendGems,
+  onMathSolved,
   onCreditRewards,
   onExit,
 }: {
@@ -124,6 +125,7 @@ export function MathOthello({
   realtime: MiloRealtimeClient;
   initialOthelloRooms?: OthelloRoomSummary[];
   onSpendGems: (amount: number, reason: string) => Promise<void>;
+  onMathSolved?: (count?: number) => void;
   onCreditRewards: (payload: {
     score: number;
     revivesCompleted: number;
@@ -321,6 +323,7 @@ export function MathOthello({
     const correct = checkQuestionAnswer(gateQuestion, ans);
     if (correct) {
       soundFx.playSuccess();
+      onMathSolved?.(1);
       setMathBoostsEarned((c) => c + 1);
       const cell = pendingCell;
       setPendingCell(null);

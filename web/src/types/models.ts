@@ -297,7 +297,7 @@ export type ArcadeGameId = string;
 
 export interface ChatMessageItem {
   id: string | number;
-  channel: 'lounge' | 'dm' | 'group';
+  channel: 'lounge' | 'dm' | 'group' | 'friends';
   channelKey: string;
   senderId: number;
   recipientId: number | null;
@@ -566,6 +566,8 @@ export interface UserProgressSnapshot {
   accountUsername?: string | null;
   gamerUsername?: string | null;
   learnerAge?: number | null;
+  arcadeMathSolvedToday?: number;
+  arcadeMathStreakEpochDay?: number;
   waygroundStats?: Record<string, WaygroundGameProgress>;
   ownedItems: string[];
   equippedThemeId: string;

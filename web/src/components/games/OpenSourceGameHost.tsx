@@ -66,6 +66,7 @@ export function OpenSourceGameHost({
   onLeaderboardUpdate,
   onSpendGems,
   onBonusReward,
+  onMathSolved,
   onCreditRewards,
   onExit,
 }: {
@@ -94,6 +95,7 @@ export function OpenSourceGameHost({
   onLeaderboardUpdate?: (gameId: ArcadeGameId, rows: GameLeaderboardEntry[]) => void;
   onSpendGems: (amount: number, reason: string) => Promise<void>;
   onBonusReward?: (xp: number, gems: number) => void;
+  onMathSolved?: (count?: number) => void;
   onCreditRewards: (payload: {
     score: number;
     revivesCompleted: number;
@@ -410,11 +412,13 @@ export function OpenSourceGameHost({
     if (!challenge) return;
     const reqId = challenge.requestId;
     const kind = challenge.kind;
+    const solvedAmt = challenge.requiredCount;
     setChallenge(null);
     if (kind === 'checkpoint') {
       sendToIframe({ type: 'MILO_PAUSE', paused: false });
       setNextMathSec(45);
       if (passed) {
+        onMathSolved?.(solvedAmt);
         const nextScore = Math.max(highestReportedScoreRef.current, liveScore) + 150;
         highestReportedScoreRef.current = nextScore;
         setLiveScore(nextScore);
@@ -433,6 +437,9 @@ export function OpenSourceGameHost({
       requestId: reqId,
       passed,
     });
+    if (passed) {
+      onMathSolved?.(solvedAmt);
+    }
     if (passed && kind === 'revive') {
       setRevivesCount((c) => c + 1);
       showToast('Rebooted! Keep pushing your score!');

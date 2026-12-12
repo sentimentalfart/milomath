@@ -188,6 +188,7 @@ export function MathChess({
   realtime,
   initialChessRooms,
   onSpendGems,
+  onMathSolved,
   onCreditRewards,
   onExit,
 }: {
@@ -198,6 +199,7 @@ export function MathChess({
   realtime: MiloRealtimeClient;
   initialChessRooms?: ChessRoomSummary[];
   onSpendGems: (amount: number, reason: string) => Promise<void>;
+  onMathSolved?: (count?: number) => void;
   onCreditRewards: (payload: {
     score: number;
     revivesCompleted: number;
@@ -386,6 +388,7 @@ export function MathChess({
 
   const handleEquationContinue = async () => {
     if (eqFeedback === 'correct') {
+      onMathSolved?.(1);
       setTurnsUnlockedUpTo(playerTurnNumber);
       setEqQuestion(null);
       setEqInput('');

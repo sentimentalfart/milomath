@@ -37,6 +37,7 @@ import {
 } from './engine/apiClient';
 import { MiloRealtimeClient, type WsConnectionStatus } from './engine/realtimeClient';
 import { getShopItem } from './engine/shopCatalog';
+import { soundFx } from './engine/soundFx';
 import {
   buildDailyLessons,
   buildFinalExamQuestions,
@@ -49,6 +50,7 @@ import {
 import { calculatePace, normalizeProgressForDay } from './engine/pacing';
 import {
   ageDifficultyLabel,
+  ARCADE_STREAK_MATH_TARGET,
   clearStoredAuthToken,
   courseIdForAge,
   createDefaultProgressSnapshot,
@@ -205,6 +207,7 @@ export function App() {
   const [showCourseModal, setShowCourseModal] = useState(false);
   const [showStreakModal, setShowStreakModal] = useState(false);
   const [showCountdownModal, setShowCountdownModal] = useState(false);
+  const [arcadeStreakToast, setArcadeStreakToast] = useState<string | null>(null);
   const [nowMillis, setNowMillis] = useState(() => Date.now());
 
   const [deferredInstallPrompt, setDeferredInstallPrompt] =
@@ -225,6 +228,12 @@ export function App() {
     const t = setInterval(() => setNowMillis(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    if (!arcadeStreakToast) return;
+    const t = setTimeout(() => setArcadeStreakToast(null), 5000);
+    return () => clearTimeout(t);
+  }, [arcadeStreakToast]);
 
   // PWA install prompt listener
   useEffect(() => {
@@ -586,6 +595,52 @@ export function App() {
     [mutateProgress]
   );
 
+  const handleRecordArcadeMathSolve = useCallback(
+    (count = 1) => {
+      const today = getLocalEpochDay();
+      const delta = Math.max(1, Math.round(count));
+      const curToday =
+        progress.arcadeMathStreakEpochDay === today
+          ? Number(progress.arcadeMathSolvedToday) || 0
+          : 0;
+      const unlockedTodayStreak =
+        curToday + delta >= ARCADE_STREAK_MATH_TARGET && progress.lastCompletedEpochDay !== today;
+      mutateProgress((prev) => {
+        const prevToday =
+          prev.arcadeMathStreakEpochDay === today ? Number(prev.arcadeMathSolvedToday) || 0 : 0;
+        const nextCount = prevToday + delta;
+        const practicedBeforeToday = prev.lastCompletedEpochDay === today;
+        const hitTarget = nextCount >= ARCADE_STREAK_MATH_TARGET;
+        const shouldIncrementStreak = hitTarget && !practicedBeforeToday;
+        const nextStreak = shouldIncrementStreak ? prev.currentStreak + 1 : prev.currentStreak;
+        return {
+          ...prev,
+          arcadeMathSolvedToday: nextCount,
+          arcadeMathStreakEpochDay: today,
+          currentStreak: nextStreak,
+          longestStreak: Math.max(prev.longestStreak, nextStreak),
+          lastCompletedEpochDay: shouldIncrementStreak ? today : prev.lastCompletedEpochDay,
+          isMiloFrozen: shouldIncrementStreak ? false : prev.isMiloFrozen,
+          activeStudyEpochDays: shouldIncrementStreak
+            ? Array.from(new Set([...prev.activeStudyEpochDays, today]))
+            : prev.activeStudyEpochDays,
+        };
+      });
+      if (unlockedTodayStreak) {
+        soundFx.playVictory();
+        setArcadeStreakToast(
+          `🔥 Daily Streak Secured! You solved ${ARCADE_STREAK_MATH_TARGET}+ Arcade math problems today!`
+        );
+      }
+    },
+    [
+      mutateProgress,
+      progress.arcadeMathSolvedToday,
+      progress.arcadeMathStreakEpochDay,
+      progress.lastCompletedEpochDay,
+    ]
+  );
+
   const handlePurchaseShopItem = useCallback(
     async (itemId: string) => {
       if (authToken && cloudConfigured) {
@@ -777,6 +832,20 @@ export function App() {
 
   return (
     <div className="min-h-screen bg-[var(--milo-bg)] text-[var(--milo-text)]">
+      {arcadeStreakToast && (
+        <div className="fixed right-4 top-16 z-50 flex max-w-sm items-center gap-3 rounded-2xl border-2 border-amber-400/70 bg-slate-950/95 px-4 py-3 text-xs font-extrabold text-amber-100 shadow-2xl backdrop-blur-md">
+          <span className="text-xl">🔥</span>
+          <span className="flex-1">{arcadeStreakToast}</span>
+          <button
+            type="button"
+            onClick={() => setArcadeStreakToast(null)}
+            className="rounded-lg p-1 text-slate-400 hover:text-white"
+            aria-label="Dismiss streak notice"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
       {cloudOffline && (
         <div className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs font-bold text-amber-200 backdrop-blur-md">
           <div className="flex items-center gap-2">
@@ -878,7 +947,7 @@ export function App() {
                   }}
                   className={`flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-extrabold transition ${
                     active
-                      ? 'border border-[#2563EB]/40 bg-[#2563EB]/20 text-[#93C5FD]'
+                      ? 'border border-[#38BDF8]/45 bg-gradient-to-r from-[#2563EB]/25 to-[#0EA5E9]/10 text-[#93C5FD] shadow-sm'
                       : 'text-[var(--milo-text-secondary)] hover:bg-[var(--milo-surface-elevated)]'
                   }`}
                 >
@@ -905,7 +974,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => setShowStreakModal(true)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-1 text-xs font-extrabold"
+                  className="milo-tactile-btn inline-flex items-center gap-1.5 rounded-full border border-[var(--milo-border)] bg-[var(--milo-surface-elevated)] px-3 py-1 text-xs font-extrabold hover:border-orange-400/60"
                 >
                   {progress.isMiloFrozen ? (
                     <Snowflake className="h-3.5 w-3.5 text-cyan-400" />
@@ -914,7 +983,15 @@ export function App() {
                   ) : (
                     <Flame className="h-3.5 w-3.5 text-orange-400" />
                   )}
-                  {progress.currentStreak}
+                  <span>{progress.currentStreak}</span>
+                  {progress.lastCompletedEpochDay !== getLocalEpochDay() && (
+                    <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
+                      {progress.arcadeMathStreakEpochDay === getLocalEpochDay()
+                        ? Math.min(ARCADE_STREAK_MATH_TARGET, progress.arcadeMathSolvedToday || 0)
+                        : 0}
+                      /{ARCADE_STREAK_MATH_TARGET}
+                    </span>
+                  )}
                 </button>
 
                 <button
@@ -1050,6 +1127,7 @@ export function App() {
                     realtime={realtime}
                     wsStatus={wsStatus}
                     initialMode={arcadeInitialMode}
+                    onRecordArcadeMathSolve={handleRecordArcadeMathSolve}
                     onUpdateArcadeProfile={(gamerUsername, learnerAge) =>
                       mutateProgress((p) => ({
                         ...p,

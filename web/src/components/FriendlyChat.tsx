@@ -37,9 +37,15 @@ const QUICK_CHEERS = [
 const CHAT_TTL_MS = 60 * 60 * 1000;
 
 type ChatTarget =
-  { kind: 'lounge' } | { kind: 'group'; groupId: number } | { kind: 'dm'; friendUserId: number };
+  | { kind: 'friends' }
+  | { kind: 'lounge' }
+  | { kind: 'group'; groupId: number }
+  | { kind: 'dm'; friendUserId: number };
+
+const FRIENDS_LOCK_KEY = 'milomath_chat_friends_only_lock_v1';
 
 function channelKeyForTarget(target: ChatTarget, currentUserId: number): string {
+  if (target.kind === 'friends') return 'friends_feed';
   if (target.kind === 'lounge') return 'lounge';
   if (target.kind === 'group') return `group_${target.groupId}`;
   const low = Math.min(currentUserId, target.friendUserId);
@@ -66,7 +72,23 @@ export function FriendlyChat({
   friends: FriendProfile[];
   realtime: MiloRealtimeClient;
 }) {
-  const [target, setTarget] = useState<ChatTarget>({ kind: 'lounge' });
+  const [friendsOnlyLock, setFriendsOnlyLock] = useState<boolean>(() => {
+    try {
+      return typeof localStorage !== 'undefined' && localStorage.getItem(FRIENDS_LOCK_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [target, setTarget] = useState<ChatTarget>(() => {
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage.getItem(FRIENDS_LOCK_KEY) === '1') {
+        return { kind: 'friends' };
+      }
+    } catch {
+      // ignore
+    }
+    return { kind: 'friends' };
+  });
   const [groups, setGroups] = useState<ChatGroupItem[]>([]);
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [draft, setDraft] = useState('');
@@ -136,6 +158,9 @@ export function FriendlyChat({
     Promise.resolve()
       .then(() => {
         if (!cancelled) setLoading(true);
+        if (target.kind === 'friends') {
+          return fetchChatMessages(authToken, { channel: 'friends' });
+        }
         if (target.kind === 'lounge') {
           return fetchChatMessages(authToken, { channel: 'lounge' });
         }
@@ -170,14 +195,16 @@ export function FriendlyChat({
     if (!authToken || wsStatus === 'connected') return;
     const poll = window.setInterval(() => {
       const req =
-        target.kind === 'lounge'
-          ? fetchChatMessages(authToken, { channel: 'lounge' })
-          : target.kind === 'group'
-            ? fetchChatMessages(authToken, { channel: 'group', groupId: target.groupId })
-            : fetchChatMessages(authToken, {
-                channel: 'dm',
-                friendUserId: target.friendUserId,
-              });
+        target.kind === 'friends'
+          ? fetchChatMessages(authToken, { channel: 'friends' })
+          : target.kind === 'lounge'
+            ? fetchChatMessages(authToken, { channel: 'lounge' })
+            : target.kind === 'group'
+              ? fetchChatMessages(authToken, { channel: 'group', groupId: target.groupId })
+              : fetchChatMessages(authToken, {
+                  channel: 'dm',
+                  friendUserId: target.friendUserId,
+                });
       req
         .then((rows) => {
           const now = Date.now();
@@ -236,7 +263,9 @@ export function FriendlyChat({
         ? { type: 'chat:send', channel: 'dm', friendUserId: target.friendUserId, text: trimmed }
         : target.kind === 'group'
           ? { type: 'chat:send', channel: 'group', groupId: target.groupId, text: trimmed }
-          : { type: 'chat:send', channel: 'lounge', text: trimmed };
+          : target.kind === 'friends'
+            ? { type: 'chat:send', channel: 'friends', text: trimmed }
+            : { type: 'chat:send', channel: 'lounge', text: trimmed };
 
     if (realtime.send(wsPayload)) {
       setDraft('');
@@ -251,7 +280,9 @@ export function FriendlyChat({
           ? { channel: 'dm', friendUserId: target.friendUserId, text: trimmed }
           : target.kind === 'group'
             ? { channel: 'group', groupId: target.groupId, text: trimmed }
-            : { channel: 'lounge', text: trimmed }
+            : target.kind === 'friends'
+              ? { channel: 'friends', text: trimmed }
+              : { channel: 'lounge', text: trimmed }
       );
       setNowMs(msg.createdAt);
       setMessages((prev) => {
@@ -352,17 +383,42 @@ export function FriendlyChat({
               <Clock className="h-3 w-3" /> Auto-Deletes in 1h • No DB Storage
             </span>
           </div>
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--milo-text-muted)]">
-            {wsStatus === 'connected' ? (
-              <>
-                <Wifi className="h-3.5 w-3.5 text-emerald-400" /> Live
-              </>
-            ) : (
-              <>
-                <WifiOff className="h-3.5 w-3.5 text-amber-400" /> Syncing
-              </>
-            )}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !friendsOnlyLock;
+                setFriendsOnlyLock(next);
+                try {
+                  localStorage.setItem(FRIENDS_LOCK_KEY, next ? '1' : '0');
+                } catch {
+                  // ignore
+                }
+                if (next && target.kind === 'lounge') {
+                  switchTarget({ kind: 'friends' });
+                }
+              }}
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold transition ${
+                friendsOnlyLock
+                  ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                  : 'border-[var(--milo-border)] bg-[var(--milo-surface)] text-[var(--milo-text-muted)]'
+              }`}
+            >
+              <Lock className="h-3 w-3" />
+              {friendsOnlyLock ? 'Friends-Only Lock ON' : 'Friends-Only Lock OFF'}
+            </button>
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--milo-text-muted)]">
+              {wsStatus === 'connected' ? (
+                <>
+                  <Wifi className="h-3.5 w-3.5 text-emerald-400" /> Live
+                </>
+              ) : (
+                <>
+                  <WifiOff className="h-3.5 w-3.5 text-amber-400" /> Syncing
+                </>
+              )}
+            </span>
+          </div>
         </div>
         <p className="mt-1 text-[11px] text-[var(--milo-text-muted)]">
           Messages automatically disappear after 1 hour and are never saved to disk. Profanity,
@@ -445,19 +501,35 @@ export function FriendlyChat({
       <div className="grid min-h-[420px] lg:grid-cols-[235px_minmax(0,1fr)]">
         {/* Channels Sidebar */}
         <div className="flex gap-2 overflow-x-auto border-b border-[var(--milo-border)] bg-[var(--milo-surface-elevated)]/60 p-2.5 lg:flex-col lg:border-r lg:border-b-0">
-          {/* Public Study Lounge */}
+          {/* Friends-Only Feed (Strict Accepted Friends Only) */}
           <button
             type="button"
-            onClick={() => switchTarget({ kind: 'lounge' })}
+            onClick={() => switchTarget({ kind: 'friends' })}
             className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold transition ${
-              target.kind === 'lounge'
-                ? 'bg-[#2563EB] text-white shadow-sm'
+              target.kind === 'friends'
+                ? 'bg-emerald-600 text-white shadow-sm'
                 : 'bg-[var(--milo-surface)] text-[var(--milo-text-muted)] hover:text-white'
             }`}
           >
-            <Users className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">Study Lounge</span>
+            <Lock className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Friends-Only Chat</span>
           </button>
+
+          {/* Public Study Lounge (hidden when Friends-Only Lock is ON) */}
+          {!friendsOnlyLock && (
+            <button
+              type="button"
+              onClick={() => switchTarget({ kind: 'lounge' })}
+              className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold transition ${
+                target.kind === 'lounge'
+                  ? 'bg-[#2563EB] text-white shadow-sm'
+                  : 'bg-[var(--milo-surface)] text-[var(--milo-text-muted)] hover:text-white'
+              }`}
+            >
+              <Users className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Study Lounge</span>
+            </button>
+          )}
 
           {/* Private Groups Section */}
           <div className="flex shrink-0 items-center gap-1.5 lg:mt-2 lg:w-full lg:justify-between lg:px-1">
@@ -542,6 +614,11 @@ export function FriendlyChat({
               ) : selectedFriend ? (
                 <span>
                   🔒 Direct Message with {selectedFriend.displayName} (@{selectedFriend.username})
+                </span>
+              ) : target.kind === 'friends' ? (
+                <span>
+                  🔒 Friends-Only Chat (Visible ONLY to Your {friends.length} Accepted Friend
+                  {friends.length === 1 ? '' : 's'} • 1h Expiry)
                 </span>
               ) : (
                 <span>Friendly Study Lounge (All Learners • 1h Expiry)</span>

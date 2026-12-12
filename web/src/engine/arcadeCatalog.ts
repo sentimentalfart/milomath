@@ -1242,15 +1242,17 @@ const NEW_RELEASE_IDS = new Set([
 ]);
 
 export const DEFAULT_TRENDING_ORDER = [
+  'opposite_day',
   'agar_io',
   'slither_io',
+  'minillion',
+  'deep_reef',
   'math_othello',
   'wg_wayarena',
   'wg_codebusters',
   'wg_tugofwar',
   'wg_boardbattle',
   'wg_masterypeak',
-  'deep_reef',
   'math_chess',
   'tetris',
   'pacman',
@@ -1293,7 +1295,7 @@ export const ARCADE_CATALOG: ArcadeCatalogEntry[] = RAW_CATALOG.map((entry) => {
   };
 });
 
-export const SPECIAL_MULTIPLAYER_GAMES_COUNT = 8; // Deep Reef + Math Chess + Math Othello + 5 Wayground 24/7 games
+export const SPECIAL_MULTIPLAYER_GAMES_COUNT = 10; // Deep Reef + Minillion + Opposite Day + Math Chess + Math Othello + 5 Wayground 24/7 games
 export const TOTAL_ARCADE_GAMES = ARCADE_CATALOG.length + SPECIAL_MULTIPLAYER_GAMES_COUNT;
 
 export function getCatalogEntry(id: string): ArcadeCatalogEntry | undefined {
@@ -1323,6 +1325,28 @@ export interface QuizRecommendation {
 
 export function recommendGamesFromQuiz(answers: GameQuizAnswers): QuizRecommendation[] {
   const specialCandidates = [
+    {
+      id: 'opposite_day',
+      title: 'Opposite Day',
+      emoji: '🙃',
+      category: 'puzzles_math' as const,
+      tag: 'NEW · 12 TROLL LEVELS + MATH',
+      hasBots: false,
+      isLive: false,
+      isNew: true,
+      keywords: ['opposite', 'troll', 'platformer', 'puzzle', 'coolmath', 'traps'],
+    },
+    {
+      id: 'minillion',
+      title: 'Minillion (Minecraft Trivia)',
+      emoji: '⛏️',
+      category: 'puzzles_math' as const,
+      tag: 'NEW · MINECRAFT REVERSE TRIVIA',
+      hasBots: true,
+      isLive: true,
+      isNew: true,
+      keywords: ['minillion', 'minecraft', 'mobs', 'blocks', 'biomes', 'krillion'],
+    },
     {
       id: 'deep_reef',
       title: 'Deep Reef Trivia',
